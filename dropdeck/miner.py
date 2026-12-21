@@ -1,0 +1,270 @@
+"""The miner: a state machine, not a pile of timers.
+
+States: IDLE -> SELECTING -> WATCHING -> (health tick) -> WATCHING | RE-SELECT | BACKOFF -> IDLE
+Every transition is written to the decisions table with its reason.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Callable, Protocol
+
+from .config import Config, Policy
+from .engine import Engine, make_engine
+from .models import Campaign, Channel, Platform, utcnow
+from .select import choose, last_mined, penalize
+from .store import Store
+
+
+class State(str, Enum):
+    IDLE = "Idle"
+    SELECTING = "Selecting"
+    WATCHING = "Watching"
+    BACKOFF = "Backoff"
+    PAUSED = "Paused"
+
+
+class LiveChecker(Protocol):
+    def is_live(self, platform: Platform, login: str) -> bool | None: ...
+
+
+@dataclass
+class Status:
+    state: State = State.IDLE
+    campaign: str | None = None
+    channel: str | None = None
+    detail: str = ""
+    minutes_mined: int = 0
+    last_progress_at: float = field(default_factory=time.time)
+    watching_since: float | None = None
+
+
+class Miner:
+    def __init__(
+        self,
+        store: Store,
+        cfg: Config,
+        checker: LiveChecker | None = None,
+        engine_factory: Callable[[str], Engine] = make_engine,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.store = store
+        self.cfg = cfg
+        self.checker = checker
+        self.engine_factory = engine_factory
+        self.clock = clock
+        self.engine: Engine | None = None
+        self.status = Status()
+        self.session_id: int | None = None
+        self.platform: Platform | None = None
+        self.stall_restarts = 0
+        self._progress_marker = (0, self.clock())
+        self._challenge_until = 0.0
+
+    # ------------------------------------------------------------------ selection
+
+    def candidates(self) -> list[Campaign]:
+        """Watched campaigns that still have minutes to make, most urgent first."""
+        out = []
+        for campaign in self.store.campaigns():
+            if campaign.is_expired or not campaign.has_progress_to_make:
+                continue
+            if not self.cfg.is_watched(campaign.name, campaign.slug):
+                continue
+            policy = self.cfg.policy_for(campaign.name, campaign.slug)
+            if policy.mode == "never":
+                continue
+            out.append(campaign)
+        out.sort(key=lambda c: (c.ends_in_hours() if c.ends_in_hours() is not None else 9e9,
+                                c.minutes_left))
+        return out
+
+    def pick(self) -> tuple[Campaign, Channel] | None:
+        for campaign in self.candidates():
+            policy = self.cfg.policy_for(campaign.name, campaign.slug)
+            prefer = last_mined(self.store, campaign.platform, campaign.campaign_id)
+            channel, accepted, rejected = choose(campaign, self.store, policy, prefer)
+            self.store.decide(
+                campaign.platform,
+                "select",
+                {
+                    "campaign": campaign.name,
+                    "chosen": channel.login if channel else None,
+                    "accepted": [(v.channel.login, round(v.score, 1)) for v in accepted],
+                    "rejected": [(v.channel.login, v.reasons[-1]) for v in rejected],
+                },
+                campaign_id=campaign.campaign_id,
+            )
+            if channel:
+                return campaign, channel
+        return None
+
+    # ------------------------------------------------------------------ lifecycle
+
+    def start_watching(self, campaign: Campaign, channel: Channel) -> None:
+        expected = self.engine_factory(self.cfg.engine)
+        self.engine = expected
+        reward = campaign.active_reward
+        minutes_start = reward.minutes_mined if reward else 0
+        try:
+            expected.start(campaign.platform, channel.login)
+        except Exception as exc:
+            self.engine = None
+            self.store.decide(campaign.platform, "engine_error", {"error": str(exc)},
+                              campaign_id=campaign.campaign_id)
+            raise
+        self.session_id = self.store.open_session(
+            campaign.platform, campaign.campaign_id, channel.login, expected.name, minutes_start
+        )
+        self._progress_marker = (minutes_start, self.clock())
+        self.stall_restarts = 0
+        self.platform = campaign.platform
+        self.status = Status(
+            state=State.WATCHING,
+            campaign=campaign.name,
+            channel=channel.login,
+            detail=f"{expected.name} engine",
+            minutes_mined=minutes_start,
+            watching_since=self.clock(),
+        )
+        self.store.decide(
+            campaign.platform,
+            "watch_start",
+            {"campaign": campaign.name, "channel": channel.login, "engine": expected.name},
+            campaign_id=campaign.campaign_id,
+        )
+
+    def stop_watching(self, reason: str) -> None:
+        if self.engine is not None:
+            self.engine.stop()
+            self.engine = None
+        if self.session_id is not None:
+            self.store.close_session(self.session_id, self.status.minutes_mined, reason)
+            self.session_id = None
+        if self.status.campaign:
+            self.store.decide(
+                self.platform or Platform.KICK,
+                "watch_stop",
+                {"reason": reason, "channel": self.status.channel},
+            )
+        self.status = Status(state=State.IDLE)
+
+    # ------------------------------------------------------------------ the tick
+
+    def tick(self) -> Status:
+        """One evaluation step. Safe to call on a timer; does one thing per call."""
+        if self.status.state is State.WATCHING:
+            return self._tick_watching()
+        if self.status.state is State.BACKOFF:
+            return self.status
+        return self._tick_idle()
+
+    def _tick_idle(self) -> Status:
+        if self.clock() < self._challenge_until:
+            wait = int(self._challenge_until - self.clock())
+            self.status = Status(state=State.IDLE, detail=f"waiting {wait}s for bot-check cool-down")
+            return self.status
+        self.status.state = State.SELECTING
+        picked = self.pick()
+        if not picked:
+            self.status = Status(state=State.IDLE, detail="nothing on the watchlist needs minutes")
+            return self.status
+        campaign, channel = picked
+        try:
+            self.start_watching(campaign, channel)
+        except RuntimeError as exc:
+            self.status = Status(state=State.IDLE, detail=str(exc))
+        return self.status
+
+    def _tick_watching(self) -> Status:
+        campaign_name = self.status.campaign or ""
+        channel = self.status.channel or ""
+
+        # 1. is the channel still alive?
+        campaign = self._current_campaign(campaign_name)
+        if campaign is None:
+            self.stop_watching("campaign disappeared")
+            return self.status
+        if self.checker is not None:
+            live = self.checker.is_live(campaign.platform, channel)
+            if live is False:
+                minutes = penalize(self.store, campaign.platform, channel, "went offline")
+                self.store.decide(campaign.platform, "channel_offline",
+                                  {"channel": channel, "cooldown_minutes": minutes},
+                                  campaign_id=campaign.campaign_id)
+                self.stop_watching("streamer offline")
+                return self.status
+
+        # 2. did the engine die?
+        if self.engine is not None and getattr(self.engine, "challenged", None) is not None \
+                and self.engine.challenged():
+            # bot-verification interstitial: the channel is fine, don't penalise it
+            self.store.decide(campaign.platform, "engine_challenged",
+                              {"channel": channel}, campaign_id=campaign.campaign_id)
+            backoff = float(self.cfg.miner.get("challenge_backoff_s", 120))
+            self._challenge_until = self.clock() + backoff
+            self.stop_watching("blocked by bot-verification challenge")
+            return self.status
+        if self.engine is None or not self.engine.healthy():
+            self.store.decide(campaign.platform, "engine_unhealthy", {"channel": channel},
+                              campaign_id=campaign.campaign_id)
+            minutes = penalize(self.store, campaign.platform, channel, "engine unhealthy")
+            self.stop_watching(f"engine unhealthy (cooldown {minutes}m)")
+            return self.status
+
+        # 3. has the server moved? (progress is refreshed elsewhere; here we only detect stalls)
+        reward = campaign.active_reward
+        if reward is not None:
+            self.status.minutes_mined = reward.minutes_mined
+            marker_minutes, marker_at = self._progress_marker
+            if reward.minutes_mined > marker_minutes:
+                self._progress_marker = (reward.minutes_mined, self.clock())
+                self.stall_restarts = 0
+            else:
+                stalled_for = (self.clock() - marker_at) / 60.0
+                limit = float(self.cfg.miner.get("stall_minutes", 10))
+                if stalled_for >= limit:
+                    if self.stall_restarts < int(self.cfg.miner.get("restart_attempts", 1)):
+                        self.stall_restarts += 1
+                        self.store.decide(campaign.platform, "stall_restart",
+                                          {"channel": channel, "stalled_minutes": round(stalled_for, 1)},
+                                          campaign_id=campaign.campaign_id)
+                        self.stop_watching("progress stalled - restarting session")
+                        return self.status
+                    minutes = penalize(self.store, campaign.platform, channel, "progress stalled")
+                    self.store.decide(campaign.platform, "stall_abandon",
+                                      {"channel": channel, "cooldown_minutes": minutes},
+                                      campaign_id=campaign.campaign_id)
+                    self.stop_watching(f"no progress for {stalled_for:.0f}m (cooldown {minutes}m)")
+                    return self.status
+
+        return self.status
+
+    def watched_seconds(self) -> int | None:
+        """Seconds spent watching the current channel, or None when not watching."""
+        if self.status.state is not State.WATCHING or self.status.watching_since is None:
+            return None
+        return max(0, int(self.clock() - self.status.watching_since))
+
+    def _current_campaign(self, name: str) -> Campaign | None:
+        for campaign in self.store.campaigns():
+            if campaign.name == name:
+                return campaign
+        return None
+
+    def refresh_progress(self, campaign_id: str, minutes: int) -> None:
+        """Called by the progress verifier with authoritative server numbers."""
+        campaign = self._current_campaign(self.status.campaign or "")
+        if campaign and campaign.campaign_id == campaign_id and campaign.active_reward:
+            self.store.set_reward_progress(campaign.platform, campaign_id,
+                                           campaign.active_reward.reward_id, minutes)
+
+
+def default_policy(cfg: Config, campaign: Campaign) -> Policy:
+    return cfg.policy_for(campaign.name, campaign.slug)
+
+
+def now_iso() -> str:
+    return utcnow().isoformat()
