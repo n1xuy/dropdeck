@@ -25,6 +25,13 @@ from ..store import Store
 GQL_URL = "https://gql.twitch.tv/gql"
 DEFAULT_CLIENT_ID = "kimne78kx3ncx6brgo4mv6wki5h1ko"
 CLAIM_HASH = "a455deea71bdc9015b78eb49f4acfbce8baa7ccbedd28e549bb025bd0f751930"
+# Fallbacks verified against TwitchDropsMiner (src/config/operations.py); captured hashes win.
+DEFAULT_HASHES = {
+    "Inventory": "d86775d0ef16a63a33ad52e80eaff963b2d5b72fada7c991504a57496e1d8e4b",
+    "ViewerDropsDashboard": "d9cae7761dafab85908c85e6683cb4201b449e66ac3bb5e894f15ff12aeafaa7",
+    "DropCampaignDetails": "039277bf98f3130929262cc7c6efd9c141ca3749cb6dca442fc8ead9a53f77c1",
+    "DropsPage_ClaimDropRewards": CLAIM_HASH,
+}
 GAME_URL = "https://www.twitch.tv/directory/category/"
 
 
@@ -81,13 +88,12 @@ class TwitchClient:
             self.store.audit(Platform.TWITCH, "POST", f"{GQL_URL} #{op}", status, ms, note)
 
     def _hash(self, operation: str) -> str:
-        if operation == "DropsPage_ClaimDropRewards":
-            return self.hashes.get(operation, CLAIM_HASH)
-        if operation not in self.hashes:
+        sha = self.hashes.get(operation) or DEFAULT_HASHES.get(operation)
+        if not sha:
             raise TwitchError(
-                f"no cached hash for {operation} - run: drops auth twitch (or drops refresh --hashes)"
+                f"no cached hash for {operation} - sign in to Twitch again from the dashboard"
             )
-        return self.hashes[operation]
+        return sha
 
     def gql(self, calls: list[dict[str, Any]]) -> Any:
         payload = []
