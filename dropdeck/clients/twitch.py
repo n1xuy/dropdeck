@@ -25,12 +25,16 @@ from ..store import Store
 GQL_URL = "https://gql.twitch.tv/gql"
 DEFAULT_CLIENT_ID = "kimne78kx3ncx6brgo4mv6wki5h1ko"
 CLAIM_HASH = "a455deea71bdc9015b78eb49f4acfbce8baa7ccbedd28e549bb025bd0f751930"
+STREAM_INFO_HASH = "198492e0857f6aedead9665c81c5a06d67b25b58034649687124083ff288597d"
+DIRECTORY_HASH = "cb5dc816e139dcb8a118f14b4b677d59abc224a4b016c4bc2bb00a47fe0ddec4"
 # Fallbacks verified against TwitchDropsMiner (src/config/operations.py); captured hashes win.
 DEFAULT_HASHES = {
     "Inventory": "d86775d0ef16a63a33ad52e80eaff963b2d5b72fada7c991504a57496e1d8e4b",
     "ViewerDropsDashboard": "d9cae7761dafab85908c85e6683cb4201b449e66ac3bb5e894f15ff12aeafaa7",
     "DropCampaignDetails": "039277bf98f3130929262cc7c6efd9c141ca3749cb6dca442fc8ead9a53f77c1",
     "DropsPage_ClaimDropRewards": CLAIM_HASH,
+    "VideoPlayerStreamInfoOverlayChannel": STREAM_INFO_HASH,
+    "DirectoryPage_Game": DIRECTORY_HASH,
 }
 GAME_URL = "https://www.twitch.tv/directory/category/"
 
@@ -159,7 +163,10 @@ class TwitchClient:
             data = self.gql(calls)
             blocks = data if isinstance(data, list) else [data]
             for campaign_id, block in zip(batch, blocks):
-                out[campaign_id] = ((block or {}).get("data") or {}).get("dropCampaign") or {}
+                data = (block or {}).get("data") or {}
+                # DropCampaignDetails nests the campaign under data.user.dropCampaign.
+                out[campaign_id] = ((data.get("user") or {}).get("dropCampaign")
+                                    or data.get("dropCampaign") or {})
             time.sleep(0.4)
         return out
 
@@ -190,21 +197,86 @@ class TwitchClient:
         return self.login
 
     def stream_info(self, login: str) -> dict[str, Any] | None:
-        """Best-effort live metadata via the page's own operation template."""
-        template = self.templates.get("UseLive") or {}
-        variables = template.get("variables")
-        if not isinstance(variables, dict):
-            return None
-        variables = dict(variables)
-        for key in ("channelLogin", "login", "channel"):
-            if key in variables:
-                variables[key] = login
+        """data.user for a channel (with .stream when live), or None on failure."""
         try:
-            data = self.gql([{"operation": "UseLive", "variables": variables}])
+            data = self.gql([{"operation": "VideoPlayerStreamInfoOverlayChannel",
+                              "variables": {"channel": login}}])
         except TwitchError:
             return None
         block = data[0] if isinstance(data, list) else data
         return ((block or {}).get("data") or {}).get("user")
+
+    def channels_live(self, logins: list[str], batch_size: int = 20) -> dict[str, dict[str, Any]]:
+        """Liveness for explicit drop channels: login -> {live, viewers, category}."""
+        out: dict[str, dict[str, Any]] = {}
+        unique = list(dict.fromkeys(str(login).lower() for login in logins if login))
+        for start in range(0, len(unique), batch_size):
+            batch = unique[start:start + batch_size]
+            calls = [{"operation": "VideoPlayerStreamInfoOverlayChannel",
+                      "variables": {"channel": login}} for login in batch]
+            try:
+                data = self.gql(calls)
+            except TwitchError:
+                continue
+            blocks = data if isinstance(data, list) else [data]
+            for login, block in zip(batch, blocks):
+                user = ((block or {}).get("data") or {}).get("user") or {}
+                stream = user.get("stream")
+                if stream:
+                    out[login] = {
+                        "live": True,
+                        "viewers": int(stream.get("viewersCount") or 0),
+                        "category": ((stream.get("game") or {}).get("slug")),
+                        "display_name": user.get("displayName"),
+                    }
+                else:
+                    out[login] = {
+                        "live": False,
+                        "viewers": 0,
+                        "category": None,
+                        "display_name": user.get("displayName"),
+                    }
+        return out
+
+    def game_live_streams(self, slug: str, limit: int = 30) -> list[dict[str, Any]]:
+        """Live channels in a game category (for campaigns with no allowed-channel list)."""
+        try:
+            data = self.gql([{"operation": "DirectoryPage_Game", "variables": {
+                "limit": limit,
+                "slug": slug,
+                "imageWidth": 50,
+                "includeCostreaming": False,
+                "options": {
+                    "broadcasterLanguages": [],
+                    "freeformTags": None,
+                    "includeRestricted": ["SUB_ONLY_LIVE"],
+                    "recommendationsContext": {"platform": "web"},
+                    "sort": "RELEVANCE",
+                    "systemFilters": ["DROPS_ENABLED"],
+                    "tags": [],
+                    "requestID": "JIRA-VXP-2397",
+                },
+                "sortTypeIsRecency": False,
+            }}])
+        except TwitchError:
+            return []
+        block = data[0] if isinstance(data, list) else data
+        game = ((block or {}).get("data") or {}).get("game") or {}
+        edges = ((game.get("streams") or {}).get("edges")) or []
+        out: list[dict[str, Any]] = []
+        for edge in edges:
+            node = (edge or {}).get("node") or {}
+            broadcaster = node.get("broadcaster") or {}
+            login = broadcaster.get("login")
+            if not login:
+                continue
+            out.append({
+                "login": str(login).lower(),
+                "display_name": broadcaster.get("displayName") or login,
+                "viewers": int(node.get("viewersCount") or 0),
+                "category": ((node.get("game") or {}).get("slug")) or slug,
+            })
+        return out
 
 
 def deck_for_twitch() -> TwitchClient:

@@ -1,8 +1,8 @@
 """The whole frontend: one HTML document, inline CSS and vanilla JS. No build step.
 
-Click-driven: buttons post to /api/action (watch / unwatch / refresh / claim); there is no
-command prompt. The page polls /api/state every second and the service rebuilds the snapshot
-every second, so the watch clock advances in seconds.
+Mine is split into one panel per platform (Kick / Twitch). Each panel has an account dropdown
+that shows the signed-in username and that platform's live watch time. Actions post to
+/api/action; the page polls /api/state every second.
 """
 
 PAGE = """<!doctype html>
@@ -17,7 +17,7 @@ PAGE = """<!doctype html>
     --bg: #0f1113; --panel: #15181b; --panel-2: #1a1e22; --line: #262b31;
     --fg: #e6ebef; --muted: #8b98a5; --faint: #5f6b77;
     --accent: #58c07a; --warn: #e3b341; --danger: #e06c75;
-    --z-base: 1; --z-sticky: 10; --radius: 8px; --pad: 16px;
+    --radius: 8px; --pad: 16px;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
@@ -82,10 +82,12 @@ PAGE = """<!doctype html>
   }
   .card h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 12px;
              text-transform: uppercase; letter-spacing: 0.04em; }
-  .now-line { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
-  .now-channel { font-size: 22px; font-weight: 650; letter-spacing: -0.02em; }
+  .card h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 18px 0 8px;
+             text-transform: uppercase; letter-spacing: 0.04em; }
+  .now-line { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .now-channel { font-size: 19px; font-weight: 650; letter-spacing: -0.02em; }
   .now-campaign { color: var(--muted); }
-  .clock { font-size: 30px; font-variant-numeric: tabular-nums; color: var(--accent);
+  .clock { font-size: 26px; font-variant-numeric: tabular-nums; color: var(--accent);
            font-weight: 600; letter-spacing: -0.02em; }
   .muted { color: var(--muted); }
   .faint { color: var(--faint); }
@@ -95,13 +97,13 @@ PAGE = """<!doctype html>
     text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase;
     letter-spacing: 0.05em; color: var(--faint); padding: 0 0 8px; border-bottom: 1px solid var(--line);
   }
-  td { padding: 10px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  td { padding: 9px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
   tr:last-child td { border-bottom: 0; }
   td.actions { text-align: right; }
   .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .truncate { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  .meter { display: flex; align-items: center; gap: 10px; min-width: 150px; }
+  .meter { display: flex; align-items: center; gap: 10px; min-width: 130px; }
   .meter-track { flex: 1; height: 6px; border-radius: 999px; background: #23282e; overflow: hidden; }
   .meter-fill { height: 100%; background: var(--accent); }
   .meter-fill.done { background: #3c6b4d; }
@@ -113,7 +115,7 @@ PAGE = """<!doctype html>
   .chip.watch button { all: unset; cursor: pointer; margin-left: 6px; color: var(--muted); }
   .chip.watch button:hover { color: var(--danger); }
 
-  .empty { padding: 24px 0; text-align: center; color: var(--muted); text-wrap: pretty; }
+  .empty { padding: 20px 0; text-align: center; color: var(--muted); text-wrap: pretty; }
   .empty code { color: var(--fg); background: var(--panel-2); padding: 2px 6px; border-radius: 5px; }
 
   .rows { list-style: none; margin: 0; padding: 0; font-size: 13px; }
@@ -123,12 +125,6 @@ PAGE = """<!doctype html>
   .rows .kind { color: var(--accent); font-size: 12.5px; }
   .rows .detail { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  .settings-row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0;
-                  border-bottom: 1px solid var(--line); }
-  .settings-row:last-child { border-bottom: 0; }
-  .settings-row dt { color: var(--muted); }
-  .settings-row dd { margin: 0; text-align: right; }
-  .wl { display: flex; flex-wrap: wrap; gap: 8px; }
   .account-row { display: flex; justify-content: space-between; align-items: center; gap: 16px;
                  padding: 12px 0; border-bottom: 1px solid var(--line); }
   .account-row:last-child { border-bottom: 0; }
@@ -138,6 +134,24 @@ PAGE = """<!doctype html>
   .auth-status.waiting { background: #2a2415; color: var(--warn); }
   .auth-status.saved { background: #16281d; color: var(--accent); }
   .auth-status.error { background: #2a1618; color: var(--danger); }
+
+  /* ------------------------------------------------------ per-platform mine */
+  .platform-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .platform-card { margin-bottom: 0; }
+  .platform-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .platform-select {
+    flex: 1; min-width: 0; background: var(--panel-2); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px;
+    font: inherit; font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  .platform-select:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+  .settings-row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0;
+                  border-bottom: 1px solid var(--line); }
+  .settings-row:last-child { border-bottom: 0; }
+  .settings-row dt { color: var(--muted); }
+  .settings-row dd { margin: 0; text-align: right; }
+  .wl { display: flex; flex-wrap: wrap; gap: 8px; }
   .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 24px; margin-bottom: 14px; }
   .form-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .form-row label { color: var(--muted); }
@@ -147,13 +161,14 @@ PAGE = """<!doctype html>
   }
   .form-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); }
   .form-row select { width: 130px; }
-  @media (max-width: 820px) { .form-grid { grid-template-columns: 1fr; } }
 
+  @media (max-width: 1080px) { .platform-grid { grid-template-columns: 1fr; } }
   @media (max-width: 820px) {
     .shell { grid-template-columns: 1fr; }
     .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
     .sidebar-foot { margin-top: 12px; }
     main { padding: 18px 16px 28px; }
+    .form-grid { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -170,7 +185,8 @@ PAGE = """<!doctype html>
       <button type="button" data-go="settings"><span class="dot"></span>Settings</button>
     </nav>
     <div class="sidebar-foot">
-      <span class="pill" id="state-pill">starting</span>
+      <span class="pill" id="pill-twitch">twitch · idle</span>
+      <span class="pill" id="pill-kick">kick · idle</span>
       <span id="engine">engine —</span>
       <button type="button" class="btn" data-act="refresh" data-act-label="Refresh">Refresh</button>
     </div>
@@ -181,28 +197,38 @@ PAGE = """<!doctype html>
 
     <section id="section-mine">
       <h1>Mining</h1>
-      <p class="lede">What DropDeck is watching right now, and how far each reward has come.</p>
-
-      <div class="card">
-        <h2>Now</h2>
-        <div id="now"></div>
-      </div>
-
-      <div class="card">
-        <h2>Campaigns</h2>
-        <div id="campaigns-all"></div>
-      </div>
-
-      <div class="card">
-        <h2>Watched rewards</h2>
-        <div id="mine-table"></div>
+      <p class="lede">Each platform is watched separately, with its own live clock. Pick campaigns below to start mining them.</p>
+      <div class="platform-grid">
+        <div class="card platform-card" id="mine-twitch">
+          <div class="platform-head">
+            <select class="platform-select" id="select-twitch" aria-label="Twitch account"></select>
+          </div>
+          <div class="now" id="now-twitch"></div>
+          <h3>Campaigns</h3>
+          <div id="campaigns-twitch"></div>
+          <h3>Watched rewards</h3>
+          <div id="rewards-twitch"></div>
+        </div>
+        <div class="card platform-card" id="mine-kick">
+          <div class="platform-head">
+            <select class="platform-select" id="select-kick" aria-label="Kick account"></select>
+          </div>
+          <div class="now" id="now-kick"></div>
+          <h3>Campaigns</h3>
+          <div id="campaigns-kick"></div>
+          <h3>Watched rewards</h3>
+          <div id="rewards-kick"></div>
+        </div>
       </div>
     </section>
 
     <section id="section-inventory" hidden>
       <h1>Inventory</h1>
-      <p class="lede">Every reward in every campaign. Ready ones can be claimed here.</p>
-      <div class="card"><div id="inventory"></div></div>
+      <p class="lede">Every reward per platform. Ready ones can be claimed here.</p>
+      <div class="platform-grid">
+        <div class="card"><h2>Twitch</h2><div id="inventory-twitch"></div></div>
+        <div class="card"><h2>Kick</h2><div id="inventory-kick"></div></div>
+      </div>
     </section>
 
     <section id="section-accounts" hidden>
@@ -216,7 +242,7 @@ PAGE = """<!doctype html>
 
     <section id="section-log" hidden>
       <h1>Log</h1>
-      <p class="lede">What the miner decided and why, newest first.</p>
+      <p class="lede">What the miners decided and why, newest first.</p>
       <div class="card"><div id="log"></div></div>
     </section>
 
@@ -268,6 +294,8 @@ PAGE = """<!doctype html>
 
 <script>
 const $ = (id) => document.getElementById(id);
+const PLATFORMS = ["twitch", "kick"];
+const LABELS = {twitch: "Twitch", kick: "Kick"};
 const fmt = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 /* ------------------------------------------------------------- navigation */
@@ -302,9 +330,27 @@ function renderWho(accounts) {
     : `<span class="faint">${fmt(a.platform)} not signed in</span>`).join("<br>");
 }
 
-function renderNow(miner) {
+function platformAccount(accounts, platform) {
+  return accounts.find((a) => a.platform === platform) || {platform, label: LABELS[platform],
+                                                            username: "not signed in", signed_in: false};
+}
+
+function fillPlatformSelect(platform, accounts, miner) {
+  const select = $("select-" + platform);
+  const account = platformAccount(accounts, platform);
+  let status;
+  if (miner.state === "Watching") status = `watching ${miner.channel} · ${miner.elapsed_text}`;
+  else status = "idle";
+  const label = `${account.label} · ${account.signed_in ? account.username : "not signed in"} — ${status}`;
+  if (select.dataset.label !== label) {
+    select.innerHTML = `<option value="${platform}">${fmt(label)}</option>`;
+    select.dataset.label = label;
+  }
+}
+
+function renderNow(platform, miner) {
   if (miner.state === "Watching") {
-    $("now").innerHTML = `<div class="now-line">
+    $("now-" + platform).innerHTML = `<div class="now-line">
       <span class="now-channel">${fmt(miner.channel)}</span>
       <span class="now-campaign">${fmt(miner.campaign)}</span>
       <span class="clock">${fmt(miner.elapsed_text)}</span>
@@ -312,41 +358,41 @@ function renderNow(miner) {
     </div>`;
   } else {
     const detail = miner.detail || "waiting for a campaign that needs minutes";
-    $("now").innerHTML = `<div class="now-line">
-      <span class="now-channel" style="font-size:17px">${fmt(miner.state.toLowerCase())}</span>
+    $("now-" + platform).innerHTML = `<div class="now-line">
+      <span class="now-channel" style="font-size:15px">${fmt(miner.state.toLowerCase())}</span>
       <span class="muted">${fmt(detail)}</span>
     </div>`;
   }
 }
 
-function renderCampaignList(campaigns) {
-  if (!campaigns.length) {
-    $("campaigns-all").innerHTML = `<div class="empty">No campaigns discovered yet.<br>
-      Use the Refresh button, or run <code>drops refresh</code>.</div>`;
+function renderPlatformCampaigns(platform, campaigns) {
+  const mine = campaigns.filter((c) => c.platform === platform);
+  if (!mine.length) {
+    $("campaigns-" + platform).innerHTML = `<div class="empty">No ${LABELS[platform]} campaigns yet.<br>
+      <button type="button" class="btn" data-act="refresh" data-act-label="Refreshing">Refresh</button></div>`;
     return;
   }
-  const rows = campaigns.map((c) => {
+  const rows = mine.map((c) => {
     const button = c.watched
       ? `<button type="button" class="btn danger" data-act="unwatch" data-name="${fmt(c.name)}"
            data-act-label="Unwatching">Unwatch</button>`
       : `<button type="button" class="btn primary" data-act="watch" data-name="${fmt(c.name)}"
            data-act-label="Watching">Watch</button>`;
     return `<tr>
-      <td><div>${fmt(c.name)}</div>
-          <div class="faint truncate">${fmt(c.game || "—")}</div></td>
+      <td><div>${fmt(c.name)}</div><div class="faint truncate">${fmt(c.game || "—")}</div></td>
       <td class="num faint">${c.rewards.length} ${c.rewards.length === 1 ? "reward" : "rewards"}</td>
       <td class="actions">${button}</td>
     </tr>`;
   }).join("");
-  $("campaigns-all").innerHTML = `<table>
+  $("campaigns-" + platform).innerHTML = `<table>
     <thead><tr><th>Campaign / game</th><th>Rewards</th><th></th></tr></thead>
     <tbody>${rows}</tbody></table>`;
 }
 
-function renderMineTable(campaigns) {
-  const watched = campaigns.filter((c) => c.watched);
+function renderWatchedRewards(platform, campaigns) {
+  const watched = campaigns.filter((c) => c.platform === platform && c.watched);
   if (!watched.length) {
-    $("mine-table").innerHTML = `<div class="empty">Nothing is being mined.<br>
+    $("rewards-" + platform).innerHTML = `<div class="empty">Nothing is being mined on ${LABELS[platform]}.<br>
       Pick a campaign above and click <b>Watch</b>.</div>`;
     return;
   }
@@ -363,16 +409,18 @@ function renderMineTable(campaigns) {
       </tr>`);
     }
   }
-  $("mine-table").innerHTML = `<table>
+  $("rewards-" + platform).innerHTML = `<table>
     <thead><tr><th>Campaign / reward</th><th>Progress</th><th>Status</th><th>Left</th></tr></thead>
     <tbody>${rows.join("")}</tbody></table>`;
 }
 
-function renderInventory(campaigns) {
-  const all = campaigns.flatMap((c) => c.rewards.map((r) => ({...r, campaign: c.name})));
+function renderInventory(platform, campaigns) {
+  const all = campaigns.filter((c) => c.platform === platform)
+    .flatMap((c) => c.rewards.map((r) => ({...r, campaign: c.name})));
+  const holder = $("inventory-" + platform);
   if (!all.length) {
-    $("inventory").innerHTML = `<div class="empty">No rewards discovered yet.<br>
-      Click Refresh to pull the current campaigns.</div>`;
+    holder.innerHTML = `<div class="empty">No ${LABELS[platform]} rewards yet.<br>
+      Click Refresh to pull campaigns.</div>`;
     return;
   }
   const claimed = all.filter((r) => r.claimed).length;
@@ -393,8 +441,8 @@ function renderInventory(campaigns) {
       <td class="actions">${action}</td>
     </tr>`;
   });
-  $("inventory").innerHTML =
-    `<p class="muted" style="margin:0 0 14px">${all.length} rewards · ${claimed} claimed · ${ready.length} ready</p>
+  holder.innerHTML =
+    `<p class="muted" style="margin:0 0 12px">${all.length} rewards · ${claimed} claimed · ${ready.length} ready</p>
      <table><thead><tr><th>Reward</th><th>Progress</th><th>Status</th><th>Left</th><th></th></tr></thead>
      <tbody>${rows.join("")}</tbody></table>`;
 }
@@ -402,7 +450,7 @@ function renderInventory(campaigns) {
 function renderLog(decisions) {
   if (!decisions.length) {
     $("log").innerHTML = `<div class="empty">Nothing yet.<br>
-      Decisions appear as the miner selects channels and checks progress.</div>`;
+      Decisions appear as the miners select channels and check progress.</div>`;
     return;
   }
   $("log").innerHTML = `<ul class="rows">${decisions.map((d) => `<li>
@@ -474,27 +522,36 @@ function renderSettings(state) {
     `<div class="settings-row"><dt>${fmt(a.label)}</dt>
      <dd>${a.signed_in ? fmt(a.username) : '<span class="faint">not signed in</span>'}
      ${a.enabled ? "" : ' <span class="chip watch">disabled</span>'}</dd></div>`).join("");
+  const miners = PLATFORMS.map((p) =>
+    `<div class="settings-row"><dt>${LABELS[p]} miner</dt>
+     <dd>${fmt(state.miners[p].state)}${state.miners[p].channel ? " · " + fmt(state.miners[p].channel) : ""}</dd></div>`).join("");
   $("settings-rows").innerHTML = `
     <div class="settings-row"><dt>Engine</dt><dd>${fmt(state.engine)}</dd></div>
-    ${accounts}
-    <div class="settings-row"><dt>Miner</dt><dd>${fmt(state.miner.state)}</dd></div>`;
+    ${accounts}${miners}`;
 }
 
-function renderPill(miner) {
-  const pill = $("state-pill");
-  const watching = miner.state === "Watching";
-  pill.textContent = watching ? `watching · ${miner.channel}` : miner.state.toLowerCase();
-  pill.className = "pill" + (watching ? " live" : "");
+function renderPills(state) {
+  for (const platform of PLATFORMS) {
+    const pill = $("pill-" + platform);
+    const miner = state.miners[platform];
+    const watching = miner.state === "Watching";
+    pill.textContent = watching ? `${platform} · watching ${miner.channel}` : `${platform} · idle`;
+    pill.className = "pill" + (watching ? " live" : "");
+  }
 }
 
 function render(state) {
   renderWho(state.accounts);
-  renderNow(state.miner);
-  renderPill(state.miner);
+  renderPills(state);
   $("engine").textContent = `engine ${state.engine}`;
-  renderCampaignList(state.campaigns);
-  renderMineTable(state.campaigns);
-  renderInventory(state.campaigns);
+  for (const platform of PLATFORMS) {
+    const miner = state.miners[platform] || {state: "Idle", detail: "", channel: null};
+    fillPlatformSelect(platform, state.accounts, miner);
+    renderNow(platform, miner);
+    renderPlatformCampaigns(platform, state.campaigns);
+    renderWatchedRewards(platform, state.campaigns);
+    renderInventory(platform, state.campaigns);
+  }
   renderLog(state.decisions);
   renderAccountsList(state.accounts, state.auth);
   renderSettings(state);
@@ -552,8 +609,11 @@ async function poll() {
     const {state} = await response.json();
     render(state);
   } catch (err) {
-    $("state-pill").textContent = "disconnected";
-    $("state-pill").className = "pill";
+    for (const platform of PLATFORMS) {
+      const pill = $("pill-" + platform);
+      pill.textContent = `${platform} · disconnected`;
+      pill.className = "pill";
+    }
   }
 }
 

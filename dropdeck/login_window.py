@@ -9,17 +9,14 @@ headers and persisted-query hashes. Nothing injects JS into the page.
 from __future__ import annotations
 
 import json
-import socket
 import subprocess
 import time
 from pathlib import Path
 from typing import Any
 
-import httpx
-
 from . import paths
 from .auth import _chrome_candidates, save_session
-from .cdp import CDP
+from .cdp import CDP, free_port, wait_for_cdp
 from .models import Platform
 from .store import Store
 
@@ -41,28 +38,6 @@ HEADER_KEYS = ("client-id", "client-integrity", "x-device-id", "authorization")
 
 class LoginWindowError(RuntimeError):
     pass
-
-
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
-def _wait_for_cdp(endpoint: str, timeout_s: float = 40.0) -> str:
-    """Wait for Chrome's devtools endpoint and return its browser websocket URL."""
-    deadline = time.time() + timeout_s
-    while time.time() < deadline:
-        try:
-            response = httpx.get(f"{endpoint}/json/version", timeout=2.0)
-            if response.status_code == 200:
-                ws = response.json().get("webSocketDebuggerUrl")
-                if ws:
-                    return ws
-        except Exception:
-            pass
-        time.sleep(0.5)
-    raise LoginWindowError("the browser window did not expose a devtools endpoint")
 
 
 def _has_session(cookies: list[dict[str, Any]], platform: Platform) -> bool:
@@ -154,7 +129,7 @@ def open_login_window(platform: Platform, timeout_s: int = 1800,
     if (profile / "lockfile").exists():
         raise LoginWindowError(f"that profile is already open: {profile}")
 
-    port = _free_port()
+    port = free_port()
     endpoint = f"http://127.0.0.1:{port}"
     executable = [
         chrome,
@@ -174,7 +149,7 @@ def open_login_window(platform: Platform, timeout_s: int = 1800,
     process = subprocess.Popen(executable, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     cdp: CDP | None = None
     try:
-        ws_url = _wait_for_cdp(endpoint)
+        ws_url = wait_for_cdp(endpoint)
         cdp = CDP(ws_url)
         captured: dict[str, Any] = {"hashes": {}, "headers": {}, "templates": {}}
 

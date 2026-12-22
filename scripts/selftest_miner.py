@@ -5,12 +5,15 @@ Run: .venv\\Scripts\\python.exe scripts\\selftest_miner.py
 
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ.setdefault("DROPDECK_HOME", tempfile.mkdtemp())
 
+from dropdeck import auth
 from dropdeck.config import Config, DEFAULT_CONFIG
 from dropdeck.miner import Miner, State, stop_mining_if_needed
 from dropdeck.models import Campaign, Channel, Platform, Reward
@@ -61,6 +64,10 @@ def seed(store: Store) -> None:
 
 
 def main() -> int:
+    for platform in (Platform.KICK, Platform.TWITCH):
+        path = auth.session_path(platform)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}", encoding="utf-8")
     tmp = Path(tempfile.mkdtemp()) / "miner.db"
     store = Store(tmp)
     seed(store)
@@ -203,6 +210,39 @@ def main() -> int:
     assert miner.status.state is State.IDLE
     open_after = store.conn.execute("SELECT COUNT(*) n FROM sessions WHERE ended_at IS NULL").fetchone()["n"]
     assert open_after == open_before - 1, "the watch session must be closed"
+
+    # 9. platform-filtered miners never cross platforms; signed-out platform stays idle
+    pstore = Store(Path(tempfile.mkdtemp()) / "platforms.db")
+    pstore.upsert_campaign(Campaign(
+        platform=Platform.KICK, campaign_id="k1", name="Kick One", slug="rust",
+        ends_at="2027-01-05T00:00:00Z",
+        rewards=[Reward(reward_id="kr1", name="KSkin", minutes_required=60)],
+        channels=[Channel(platform=Platform.KICK, campaign_id="k1", login="kickguy", live=True)]))
+    pstore.upsert_campaign(Campaign(
+        platform=Platform.TWITCH, campaign_id="t1", name="Twitch One", slug="rust",
+        ends_at="2027-01-05T00:00:00Z",
+        rewards=[Reward(reward_id="tr1", name="TSkin", minutes_required=60)],
+        channels=[Channel(platform=Platform.TWITCH, campaign_id="t1", login="twitchguy", live=True)]))
+    pdata = dict(DEFAULT_CONFIG)
+    pdata["watchlist"] = ["Kick One", "Twitch One"]
+    pcfg = Config(pdata)
+    tw_miner = Miner(pstore, pcfg, engine_factory=factory, clock=lambda: now[0],
+                     platform_filter=Platform.TWITCH)
+    st = tw_miner.tick()
+    print(f"platform twitch: {st.state.value} {st.channel}")
+    assert st.state is State.WATCHING and st.channel == "twitchguy"
+    k_miner = Miner(pstore, pcfg, engine_factory=factory, clock=lambda: now[0],
+                    platform_filter=Platform.KICK)
+    st = k_miner.tick()
+    print(f"platform kick  : {st.state.value} {st.channel}")
+    assert st.state is State.WATCHING and st.channel == "kickguy"
+    tw_miner.stop_watching("test")
+    k_miner.stop_watching("test")
+    auth.session_path(Platform.TWITCH).unlink()
+    st = tw_miner.tick()
+    print(f"signed-out twitch: {st.state.value}")
+    assert st.state is State.IDLE, "a signed-out platform must not pick a channel"
+    pstore.close()
 
     store.close()
     print("\nALL MINER TESTS PASSED")

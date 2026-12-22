@@ -1,20 +1,46 @@
 """Minimal Chrome DevTools Protocol client over a websocket (synchronous).
 
-Used by the login window: read cookies with Storage.getCookies and watch GQL requests with
-the Network domain. No Runtime / JS injection, so Twitch does not flag the window.
+Used by the login window and the watch engine: cookies via Storage/Network, GQL requests via
+the Network domain, page health via Runtime.evaluate. Launching our own Chrome and talking CDP
+directly avoids Playwright's automation fingerprint (Twitch login) and its one-instance-per-thread
+restriction (two watch engines at once).
 """
 
 from __future__ import annotations
 
 import json
+import socket
 import time
 from typing import Any
 
+import httpx
 from websockets.sync.client import connect
 
 
 class CDPError(RuntimeError):
     pass
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def wait_for_cdp(endpoint: str, timeout_s: float = 40.0) -> str:
+    """Wait for Chrome's devtools endpoint and return its browser websocket URL."""
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        try:
+            response = httpx.get(f"{endpoint}/json/version", timeout=2.0)
+            if response.status_code == 200:
+                ws = response.json().get("webSocketDebuggerUrl")
+                if ws:
+                    return ws
+        except Exception:
+            pass
+        time.sleep(0.5)
+    raise CDPError("the browser did not expose a devtools endpoint")
 
 
 class CDP:

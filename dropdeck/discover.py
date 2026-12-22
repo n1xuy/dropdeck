@@ -98,15 +98,43 @@ def _build_twitch_campaigns(client: TwitchClient, store: Store) -> list[Campaign
                     )
                 )
 
-        for chan in ((detail.get("allow") or {}).get("channels") or []):
-            login = chan.get("name") or chan.get("login")
-            if login:
+        allowed = ((detail.get("allow") or {}).get("channels") or [])
+        if allowed:
+            logins = []
+            raw = []
+            for chan in allowed:
+                login = chan.get("name") or chan.get("login")
+                if not login:
+                    continue
+                login = str(login).lower()
+                raw.append((login, chan.get("displayName")))
+                logins.append(login)
+            live = client.channels_live(logins[:60]) if logins else {}
+            for login, display in raw:
+                info = live.get(login) or {}
                 channels.append(
                     Channel(
                         platform=Platform.TWITCH,
                         campaign_id=campaign_id,
-                        login=str(login).lower(),
-                        display_name=chan.get("displayName"),
+                        login=login,
+                        display_name=display or info.get("display_name"),
+                        live=bool(info.get("live")),
+                        viewers=int(info.get("viewers") or 0),
+                        category=info.get("category"),
+                    )
+                )
+        elif game.get("slug"):
+            # No allowed-channel list = any channel in the game's category.
+            for stream in client.game_live_streams(game["slug"], limit=30):
+                channels.append(
+                    Channel(
+                        platform=Platform.TWITCH,
+                        campaign_id=campaign_id,
+                        login=stream["login"],
+                        display_name=stream["display_name"],
+                        live=True,
+                        viewers=int(stream["viewers"]),
+                        category=stream["category"],
                     )
                 )
 

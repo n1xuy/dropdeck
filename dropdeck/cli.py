@@ -29,19 +29,23 @@ def build_parser() -> argparse.ArgumentParser:
 def cmd_serve(args: argparse.Namespace) -> int:
     from .live import LiveChecker
     from .miner import Miner, stop_mining_if_needed
+    from .models import Platform
     from .service import Service
     from .web.server import make_server, serve_in_thread
 
-    cfg_store = _load()
-    cfg, store = cfg_store
-    miner = Miner(store, cfg, checker=LiveChecker(store))
+    cfg, store = _load()
+    checker = LiveChecker(store)
+    miners = {
+        platform: Miner(store, cfg, checker=checker, platform_filter=platform)
+        for platform in (Platform.KICK, Platform.TWITCH)
+    }
 
     def refresh() -> None:
         from .discover import refresh as do_refresh
 
         do_refresh()
 
-    service = Service(store, cfg, miner, refresh=refresh)
+    service = Service(store, cfg, miners, refresh=refresh)
     try:
         server = make_server(service, host=args.host, port=args.port)
     except OSError as exc:
@@ -70,7 +74,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         service.stop()
         server.shutdown()
         server.server_close()
-        stop_mining_if_needed(miner)
+        for miner in miners.values():
+            stop_mining_if_needed(miner)
         store.close()
     return 0
 

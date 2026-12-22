@@ -1,6 +1,9 @@
 """Watch engines: the only parts allowed to cost real memory.
 
-`BrowserEngine` is the proven path — one hidden Chromium, one page, lowest quality, muted.
+`BrowserEngine` launches Chrome headless (no window) and drives it over CDP directly — no
+Playwright, so several engines can run at once (Kick and Twitch simultaneously). Each run
+gets its own throwaway profile and re-injects the saved session's auth cookies (never stale
+Cloudflare cookies, which trigger challenges).
 `HttpEngine` is the experiment (phase P0): it must not be used until it has been shown to earn
 minutes, and it fails loudly rather than pretending.
 """
@@ -9,12 +12,15 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Protocol
 
-from .auth import load_session
-from .models import Campaign, Channel, Platform
+from .auth import _chrome_candidates, load_session
+from .cdp import CDP, free_port, wait_for_cdp
+from .models import Platform
 from . import paths
 
 TWITCH_STREAM = "https://www.twitch.tv/{login}"
@@ -46,6 +52,24 @@ GATE_SCRIPT = """
 })()
 """
 
+CHALLENGE_SCRIPT = """
+() => {
+  if (document.querySelectorAll('video').length) return false;
+  const t = (document.title || '').toLowerCase();
+  const b = (document.body ? document.body.innerText : '').toLowerCase();
+  return t.includes('just a moment') || t.includes('attention required')
+    || b.includes('performing security verification')
+    || b.includes('verify you are human')
+    || b.includes('enable javascript and cookies');
+}
+"""
+
+VIDEO_STATE_SCRIPT = """
+() => { const v = document.querySelector('video');
+  if (!v) return {found:false};
+  return {found:true, paused:v.paused, muted:v.muted, readyState:v.readyState,
+          currentTime:v.currentTime, duration:v.duration}; }
+"""
 
 CLOUDFLARE_COOKIES = ("cf_clearance", "__cf_bm", "__cf_ob", "_cfuvid", "cf_chl_2", "cf_chl_prog", "cf_chl_rc_ni")
 
@@ -55,16 +79,8 @@ def _is_cloudflare_cookie(name: str) -> bool:
 
 
 def new_profile_dir(platform: Platform) -> Path:
-    """A fresh Chrome profile per engine instance.
-
-    Two processes sharing one profile make Chrome answer "Opening in existing browser
-    session" and the second engine never starts - which looked like a dying streamer.
-    """
+    """A fresh Chrome profile per engine instance (several engines run at once)."""
     return paths.BROWSER_DIR / f"{platform.value}-watch-{os.getpid()}-{uuid.uuid4().hex[:6]}"
-
-
-def _watch_profile(platform: Platform) -> tuple[Path, str]:
-    return new_profile_dir(platform), "chrome"
 
 
 class Engine(Protocol):
@@ -76,147 +92,196 @@ class Engine(Protocol):
 
 
 class BrowserEngine:
-    """One hidden Chromium at 160p, muted. Created on start(), destroyed on stop()."""
+    """One hidden headless Chrome at 160p, muted. Created on start(), destroyed on stop()."""
 
     name = "browser"
 
     def __init__(self) -> None:
         self._profile: Path | None = None
-        self._pw: Any = None
-        self._context: Any = None
-        self._page: Any = None
+        self._proc: subprocess.Popen | None = None
+        self._cdp: CDP | None = None
+        self._session: str | None = None
         self._platform: Platform | None = None
 
-    def start(self, platform: Platform, login: str) -> None:
-        try:
-            from playwright.sync_api import sync_playwright
-        except ImportError as exc:  # pragma: no cover
-            raise RuntimeError("playwright not installed - pip install playwright") from exc
+    # ------------------------------------------------------------------ launch
 
+    @staticmethod
+    def _cdp_cookie(cookie: dict[str, Any]) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "name": cookie["name"],
+            "value": cookie["value"],
+            "domain": cookie.get("domain") or "",
+            "path": cookie.get("path") or "/",
+        }
+        if cookie.get("secure"):
+            out["secure"] = True
+        if cookie.get("httpOnly"):
+            out["httpOnly"] = True
+        expires = cookie.get("expires")
+        if isinstance(expires, (int, float)) and expires > 0:
+            out["expires"] = expires
+        same_site = cookie.get("sameSite")
+        if same_site in ("Strict", "Lax", "None"):
+            out["sameSite"] = same_site
+        return out
+
+    def start(self, platform: Platform, login: str) -> None:
         session = load_session(platform) or {}
-        profile, channel = _watch_profile(platform)
+        chrome = next(iter(_chrome_candidates()), None)
+        if not chrome:
+            raise RuntimeError("Chrome not found - install Chrome")
+        profile = new_profile_dir(platform)
         profile.mkdir(parents=True, exist_ok=True)
         self._profile = profile
 
-        self._pw = sync_playwright().start()
-        launch_kwargs: dict[str, Any] = {
-            "user_data_dir": str(profile),
-            "channel": channel,
-            # Headless ("new" headless, Chrome 112+) means no window and no taskbar
-            # entry; Kick plays fine there as long as the UA is not "HeadlessChrome".
-            "headless": True,
-            "args": [
-                "--mute-audio",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--disable-features=Translate",
-                "--disable-blink-features=AutomationControlled",
-            ],
-            "no_viewport": True,
-        }
-        # Playwright's default headless UA contains "HeadlessChrome", which Cloudflare
-        # (Kick) immediately challenges. Use the same UA the session was captured with.
+        port = free_port()
+        args = [
+            chrome,
+            f"--user-data-dir={profile}",
+            f"--remote-debugging-port={port}",
+            "--remote-allow-origins=*",
+            "--headless=new",
+            "--mute-audio",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-features=Translate",
+            "--disable-blink-features=AutomationControlled",
+            "--window-size=480,360",
+        ]
         user_agent = session.get("user_agent")
         if user_agent:
-            launch_kwargs["user_agent"] = user_agent
-        self._context = self._pw.chromium.launch_persistent_context(**launch_kwargs)
-        # Stale Cloudflare cookies (cf_clearance / __cf_bm) make Cloudflare challenge the
-        # page instead of serving it. Wipe the profile's cookies and re-inject only the
-        # saved session's auth cookies; let Cloudflare issue fresh ones.
+            args.append(f"--user-agent={user_agent}")
+        args.append("about:blank")
+
+        self._proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            self._context.clear_cookies()
+            ws_url = wait_for_cdp(f"http://127.0.0.1:{port}")
+            self._cdp = CDP(ws_url)
+            targets = self._cdp.call("Target.getTargets").get("targetInfos", [])
+            page = next((t for t in targets if t.get("type") == "page"), None)
+            if not page:
+                raise RuntimeError("browser opened no page")
+            self._session = self._cdp.call(
+                "Target.attachToTarget", {"targetId": page["targetId"], "flatten": True}
+            ).get("sessionId")
+            if not self._session:
+                raise RuntimeError("could not attach to the browser page")
+            self._cdp.call("Page.enable", session_id=self._session)
+            self._cdp.call("Network.enable", session_id=self._session)
+
+            cookies = [
+                self._cdp_cookie(cookie)
+                for cookie in (session.get("cookies") or [])
+                if cookie.get("name") and cookie.get("value") is not None
+                and not _is_cloudflare_cookie(str(cookie.get("name")))
+            ]
+            if cookies:
+                try:
+                    self._cdp.call("Network.setCookies", {"cookies": cookies},
+                                   session_id=self._session)
+                except Exception:
+                    pass
+
+            self._platform = platform
+            url = (TWITCH_STREAM if platform is Platform.TWITCH else KICK_STREAM).format(login=login)
+            self._navigate(url)
+            self._apply_quality()
+            self._eval(GATE_SCRIPT)
         except Exception:
-            pass
-        cookies = session.get("cookies") or []
-        if cookies:
-            clean = []
-            for cookie in cookies:
-                if _is_cloudflare_cookie(str(cookie.get("name") or "")):
-                    continue
-                item = {k: v for k, v in cookie.items()
-                        if k in ("name", "value", "domain", "path", "expires", "httpOnly",
-                                 "secure", "sameSite")}
-                if item.get("sameSite") in (None, "", "None"):
-                    item.pop("sameSite", None)
-                clean.append(item)
+            self.stop()
+            raise
+
+    # ------------------------------------------------------------------ page
+
+    def _eval(self, expression: str, timeout: float = 10.0) -> Any:
+        if self._cdp is None or self._session is None:
+            raise RuntimeError("engine is not running")
+        reply = self._cdp.call(
+            "Runtime.evaluate",
+            {"expression": expression, "returnByValue": True, "awaitPromise": False},
+            session_id=self._session, timeout=timeout,
+        )
+        result = reply.get("result") or {}
+        if result.get("subtype") == "error":
+            raise RuntimeError(result.get("description") or "page script error")
+        return result.get("value")
+
+    def _eval_fn(self, fn_js: str, timeout: float = 10.0) -> Any:
+        return self._eval(f"({fn_js})()", timeout=timeout)
+
+    def _wait_ready(self, timeout: float = 60.0) -> None:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
             try:
-                self._context.add_cookies(clean)
+                state = self._eval("document.readyState", timeout=5.0)
+                if state in ("interactive", "complete"):
+                    return
             except Exception:
                 pass
+            time.sleep(0.4)
+        raise RuntimeError("page did not finish loading")
 
-        self._page = self._context.pages[0] if self._context.pages else self._context.new_page()
-        url = (TWITCH_STREAM if platform is Platform.TWITCH else KICK_STREAM).format(login=login)
-        self._platform = platform
-        self._page.goto(url, wait_until="domcontentloaded", timeout=60_000)
-        self._apply_quality()
-        try:
-            self._page.evaluate(GATE_SCRIPT)
-        except Exception:
-            pass
+    def _navigate(self, url: str) -> None:
+        if self._cdp is None or self._session is None:
+            raise RuntimeError("engine is not running")
+        self._cdp.call("Page.navigate", {"url": url}, session_id=self._session, timeout=30.0)
+        self._wait_ready()
 
     def _apply_quality(self) -> None:
-        if self._page is None or self._platform is None:
+        if self._platform is None or self._cdp is None or self._session is None:
             return
         try:
-            self._page.evaluate(QUALITY_SCRIPT[self._platform])
-            self._page.reload(wait_until="domcontentloaded", timeout=60_000)
+            self._eval(QUALITY_SCRIPT[self._platform])
+            self._cdp.call("Page.reload", {}, session_id=self._session, timeout=30.0)
+            self._wait_ready()
         except Exception:
             pass
 
     def healthy(self) -> bool:
         """True while at least one video element is actually playing."""
-        if self._page is None:
+        if self._cdp is None:
             return False
         try:
-            return bool(self._page.evaluate(HEALTH_SCRIPT))
+            return bool(self._eval_fn(HEALTH_SCRIPT))
         except Exception:
             return False
 
     def challenged(self) -> bool:
         """True when the page is a Cloudflare/bot-verification interstitial."""
-        if self._page is None:
+        if self._cdp is None:
             return False
         try:
-            return bool(self._page.evaluate("""() => {
-              if (document.querySelectorAll('video').length) return false;
-              const t = (document.title || '').toLowerCase();
-              const b = (document.body ? document.body.innerText : '').toLowerCase();
-              return t.includes('just a moment') || t.includes('attention required')
-                || b.includes('performing security verification')
-                || b.includes('verify you are human')
-                || b.includes('enable javascript and cookies');
-            }"""))
+            return bool(self._eval_fn(CHALLENGE_SCRIPT))
         except Exception:
             return False
 
     def video_state(self) -> dict[str, Any]:
-        if self._page is None:
+        if self._cdp is None:
             return {}
         try:
-            return self._page.evaluate(
-                """() => { const v = document.querySelector('video');
-                  if (!v) return {found:false};
-                  return {found:true, paused:v.paused, muted:v.muted, readyState:v.readyState,
-                          currentTime:v.currentTime, duration:v.duration}; }"""
-            )
+            return self._eval_fn(VIDEO_STATE_SCRIPT) or {}
         except Exception:
             return {}
 
     def stop(self) -> None:
-        for closer in (getattr(self._context, "close", None),):
-            if closer:
-                try:
-                    closer()
-                except Exception:
-                    pass
-        self._context = None
-        self._page = None
-        if self._pw is not None:
+        if self._cdp is not None:
             try:
-                self._pw.stop()
+                self._cdp.call("Browser.close", timeout=5.0)
             except Exception:
                 pass
-            self._pw = None
+            self._cdp.close()
+            self._cdp = None
+        self._session = None
+        self._platform = None
+        process, self._proc = self._proc, None
+        if process is not None:
+            try:
+                process.wait(timeout=5)
+            except Exception:
+                try:
+                    process.terminate()
+                except Exception:
+                    pass
         if self._profile is not None:
             shutil.rmtree(self._profile, ignore_errors=True)
             self._profile = None

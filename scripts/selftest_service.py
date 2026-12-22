@@ -15,6 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("DROPDECK_HOME", tempfile.mkdtemp())
 
+from dropdeck import auth
 from dropdeck.config import Config
 from dropdeck.miner import Miner
 from dropdeck.models import Campaign, Channel, Platform, Reward
@@ -36,6 +37,9 @@ class FakeEngine:
 
 
 def _fixtures(now=None):
+    session = auth.session_path(Platform.KICK)
+    session.parent.mkdir(parents=True, exist_ok=True)
+    session.write_text("{}", encoding="utf-8")
     store = Store(Path(tempfile.mkdtemp()) / "t.db")
     store.upsert_campaign(
         Campaign(
@@ -130,7 +134,7 @@ def test_tick_survives_a_miner_exception():
     miner = Miner(store, cfg, engine_factory=lambda mode: BoomEngine())
     svc = Service(store, cfg, miner, tick_s=3600, refresh_s=3600)
     svc.tick()
-    assert svc.snapshot()["miner"]["state"] == "Idle"
+    assert svc.snapshot()["miners"]["kick"]["state"] == "Idle"
     store.close()
 
 
@@ -159,11 +163,11 @@ def test_step_ticks_the_clock_without_ticking_the_miner():
     miner = Miner(store, cfg, engine_factory=lambda mode: FakeEngine(), clock=lambda: now[0])
     svc = Service(store, cfg, miner, tick_s=3600, refresh_s=3600, clock=lambda: now[0])
     svc.step()                       # first step: miner tick starts watching
-    assert svc.snapshot()["miner"]["state"] == "Watching"
+    assert svc.snapshot()["miners"]["kick"]["state"] == "Watching"
     now[0] += 4
     svc.step()                       # cheap step: snapshot only
-    assert svc.snapshot()["miner"]["elapsed_seconds"] == 4
-    assert svc.snapshot()["miner"]["total_text"].count(":") == 1
+    assert svc.snapshot()["miners"]["kick"]["elapsed_seconds"] == 4
+    assert svc.snapshot()["miners"]["kick"]["total_text"].count(":") == 1
     store.close()
 
 

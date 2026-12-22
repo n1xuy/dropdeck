@@ -37,10 +37,23 @@ def _accounts(store: Store, cfg: Config, signed_in: dict[str, bool]) -> list[dic
     return out
 
 
-def _miner_section(miner: Miner) -> dict[str, Any]:
+def _miner_section(miner: Miner | None, platform: Platform) -> dict[str, Any]:
+    if miner is None:
+        return {
+            "platform": platform.value,
+            "state": "Idle",
+            "campaign": None,
+            "channel": None,
+            "detail": "not configured",
+            "minutes_mined": 0,
+            "elapsed_seconds": None,
+            "elapsed_text": "0:00",
+            "total_text": "0:00",
+        }
     status = miner.status
     seconds = miner.watched_seconds()
     return {
+        "platform": platform.value,
         "state": status.state.value,
         "campaign": status.campaign,
         "channel": status.channel,
@@ -101,14 +114,29 @@ def _settings(cfg: Config) -> dict[str, Any]:
     }
 
 
-def snapshot(store: Store, cfg: Config, miner: Miner,
+def _normalize_miners(miners: Any) -> dict[Platform, Miner]:
+    if isinstance(miners, dict):
+        out: dict[Platform, Miner] = {}
+        for key, value in miners.items():
+            if value is None:
+                continue
+            platform = key if isinstance(key, Platform) else Platform(str(key))
+            out[platform] = value
+        return out
+    platform = getattr(miners, "platform_filter", None) or Platform.KICK
+    return {platform: miners}
+
+
+def snapshot(store: Store, cfg: Config, miners: Any,
              auth: dict[str, Any] | None = None) -> dict[str, Any]:
     signed_in = {platform.value: session_present(platform) for platform in Platform}
+    resolved = _normalize_miners(miners)
     return {
         "accounts": _accounts(store, cfg, signed_in),
         "engine": cfg.engine,
         "watchlist": list(cfg.watchlist),
-        "miner": _miner_section(miner),
+        "miners": {platform.value: _miner_section(resolved.get(platform), platform)
+                   for platform in Platform},
         "campaigns": [_campaign(campaign, cfg) for campaign in store.campaigns()],
         "decisions": _decisions(store),
         "settings": _settings(cfg),

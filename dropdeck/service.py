@@ -28,7 +28,7 @@ class Service:
         self,
         store: Store,
         cfg: Config,
-        miner: Miner,
+        miners: dict[Platform, Miner] | Miner,
         refresh: Callable[[], None] | None = None,
         tick_s: float | None = None,
         refresh_s: float | None = None,
@@ -36,7 +36,11 @@ class Service:
     ) -> None:
         self.store = store
         self.cfg = cfg
-        self.miner = miner
+        if isinstance(miners, Miner):
+            platform = getattr(miners, "platform_filter", None) or Platform.KICK
+            self.miners: dict[Platform, Miner] = {platform: miners}
+        else:
+            self.miners = {Platform(k): v for k, v in miners.items() if v is not None}
         self.refresh = refresh
         # Fixed intervals (tests / callers) win; otherwise read config on every step so
         # Settings changes apply live.
@@ -126,7 +130,7 @@ class Service:
         self.refresh_snapshot()
 
     def refresh_snapshot(self) -> None:
-        snap = ui_state.snapshot(self.store, self.cfg, self.miner, auth=self.auth.status())
+        snap = ui_state.snapshot(self.store, self.cfg, self.miners, auth=self.auth.status())
         with self._lock:
             self._snapshot = snap
 
@@ -155,9 +159,10 @@ class Service:
             self.store.decide(Platform.KICK, "refresh_failed", {"error": str(exc)})
 
     def _tick_miner(self) -> None:
-        try:
-            self.miner.tick()
-        except Exception as exc:  # noqa: BLE001
-            self.last_error = f"miner failed: {type(exc).__name__}: {exc}"
-            self.store.decide(self.miner.platform or Platform.KICK, "tick_error",
-                              {"error": str(exc)})
+        for miner in self.miners.values():
+            try:
+                miner.tick()
+            except Exception as exc:  # noqa: BLE001
+                self.last_error = f"miner failed: {type(exc).__name__}: {exc}"
+                platform = (miner.platform_filter or miner.platform or Platform.KICK)
+                self.store.decide(platform, "tick_error", {"error": str(exc)})

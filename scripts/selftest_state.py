@@ -64,7 +64,7 @@ def _fixtures(now):
 def test_snapshot_shape_and_values():
     store, cfg, miner, _c, _ch = _fixtures([1000.0])
     snap = state.snapshot(store, cfg, miner)
-    assert set(snap) == {"accounts", "engine", "watchlist", "miner", "campaigns",
+    assert set(snap) == {"accounts", "engine", "watchlist", "miners", "campaigns",
                         "decisions", "settings", "auth"}
     kick = next(a for a in snap["accounts"] if a["platform"] == "kick")
     assert kick["username"] == "axiomten"
@@ -107,10 +107,10 @@ def test_miner_section_reports_elapsed_seconds():
     miner.start_watching(campaign, channel)
     now[0] = 1061.0
     snap = state.snapshot(store, cfg, miner)
-    assert snap["miner"]["state"] == "Watching"
-    assert snap["miner"]["elapsed_seconds"] == 61
-    assert snap["miner"]["elapsed_text"] == "1:01"
-    assert snap["miner"]["total_text"] == "1:30:00", snap["miner"]["total_text"]
+    assert snap["miners"]["kick"]["state"] == "Watching"
+    assert snap["miners"]["kick"]["elapsed_seconds"] == 61
+    assert snap["miners"]["kick"]["elapsed_text"] == "1:01"
+    assert snap["miners"]["kick"]["total_text"] == "1:30:00", snap["miners"]["kick"]["total_text"]
     miner.stop_watching("test")
     store.close()
 
@@ -118,8 +118,8 @@ def test_miner_section_reports_elapsed_seconds():
 def test_miner_section_is_idle_without_a_session():
     store, cfg, miner, _c, _ch = _fixtures([1000.0])
     snap = state.snapshot(store, cfg, miner)
-    assert snap["miner"]["state"] == "Idle"
-    assert snap["miner"]["elapsed_seconds"] is None
+    assert snap["miners"]["kick"]["state"] == "Idle"
+    assert snap["miners"]["kick"]["elapsed_seconds"] is None
     store.close()
 
 
@@ -153,6 +153,17 @@ def test_accounts_always_list_both_platforms():
     assert platforms == ["twitch", "kick"], platforms
     assert all(a["signed_in"] is False for a in snap["accounts"])
     assert all(a["username"] == "not signed in" for a in snap["accounts"])
+    store.close()
+
+
+def test_snapshot_lists_both_platform_miners():
+    store, cfg, miner, _c, _ch = _fixtures([1000.0])
+    twitch_miner = Miner(store, cfg, engine_factory=lambda mode: FakeEngine(),
+                         platform_filter=Platform.TWITCH, clock=lambda: 1000.0)
+    snap = state.snapshot(store, cfg, {Platform.KICK: miner, Platform.TWITCH: twitch_miner})
+    assert set(snap["miners"]) == {"kick", "twitch"}
+    assert snap["miners"]["twitch"]["platform"] == "twitch"
+    assert snap["miners"]["kick"]["state"] == "Idle"
     store.close()
 
 

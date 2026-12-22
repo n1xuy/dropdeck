@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Protocol
 
+from .accounts import session_present
 from .config import Config, Policy
 from .engine import Engine, make_engine
 from .models import Campaign, Channel, Platform, utcnow
@@ -49,8 +50,10 @@ class Miner:
         checker: LiveChecker | None = None,
         engine_factory: Callable[[str], Engine] = make_engine,
         clock: Callable[[], float] = time.time,
+        platform_filter: Platform | None = None,
     ) -> None:
         self.store = store
+        self.platform_filter = platform_filter
         self.cfg = cfg
         self.checker = checker
         self.engine_factory = engine_factory
@@ -67,9 +70,22 @@ class Miner:
     # ------------------------------------------------------------------ selection
 
     def candidates(self) -> list[Campaign]:
-        """Watched campaigns that still have minutes to make, most urgent first."""
+        """Watched campaigns that still have minutes to make, most urgent first.
+
+        With a platform_filter this miner only ever watches its own platform, and only
+        while that platform is enabled and signed in.
+        """
+        if self.platform_filter is not None:
+            if not self.cfg.platform_enabled(self.platform_filter.value):
+                return []
+            if not session_present(self.platform_filter):
+                return []
         out = []
         for campaign in self.store.campaigns():
+            if self.platform_filter is not None and campaign.platform is not self.platform_filter:
+                continue
+            if not self.cfg.platform_enabled(campaign.platform.value):
+                continue
             if campaign.is_expired or not campaign.has_progress_to_make:
                 continue
             if not self.cfg.is_watched(campaign.name, campaign.slug):

@@ -30,16 +30,22 @@ def main() -> int:
     engine = BrowserEngine()
     engine.start(Platform.KICK, slug)
     try:
-        time.sleep(12)
-        state = engine.video_state()
-        healthy = engine.healthy()
+        state: dict = {}
+        healthy = False
+        deadline = time.time() + 35
+        while time.time() < deadline:
+            time.sleep(3)
+            state = engine.video_state()
+            healthy = engine.healthy()
+            if healthy:
+                break
         print("video_state:", state)
         print("healthy:", healthy)
     finally:
         engine.stop()
 
     assert state.get("found"), "no <video> element on the channel page"
-    assert not state.get("paused"), "video is paused"
+    # a page can carry ad/preview <video> elements; healthy() checks that *some* plays
     assert healthy, "healthy() must be True while the video is playing"
     print("\nENGINE HEALTH TEST PASSED")
     return 0
