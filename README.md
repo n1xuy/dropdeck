@@ -5,14 +5,20 @@ campaigns you want, and a headless Chrome player keeps the watch time ticking.
 
 ## Install (first time)
 
-Requirements: Windows, Python 3.11+, and Google Chrome or Microsoft Edge installed.
+Requirements: Windows, Python 3.11+ (tick "Add python.exe to PATH" when installing),
+and Google Chrome or Microsoft Edge.
 
 ```cmd
 git clone https://github.com/n1xuy/dropdeck.git
 cd dropdeck
-python -m venv .venv
-.venv\Scripts\pip install .
+install.cmd
 ```
+
+`install.cmd` creates the virtualenv, installs the dependencies and puts `drops` on
+your PATH (shim in `%LOCALAPPDATA%\DropDeck\bin` — it does not touch your system
+Python). Open a **new** terminal afterwards. Re-run it if you move the folder.
+
+Manual alternative: `python -m venv .venv && .venv\Scripts\pip install .`
 
 ## Run
 
