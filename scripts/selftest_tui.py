@@ -186,6 +186,78 @@ def test_app_refresh_keeps_textual_api():
     asyncio.run(scenario())
 
 
+def test_reward_left_column_shows_seconds():
+    async def scenario():
+        store, cfg, miner, _c, _ch = _fixtures([1000.0])
+        app = DropDeckApp(store, cfg, miner, tick_s=3600, refresh_s=3600)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            table = app.query_one("#campaigns", DataTable)
+            cells = [[str(c) for c in table.get_row_at(i)] for i in range(table.row_count)]
+            lefts = [row[-1] for row in cells]
+            # Gingerbread Furnace: 180 required, 90 mined -> 90 minutes -> H:MM:SS
+            assert "1:30:00" in lefts, lefts
+        store.close()
+    asyncio.run(scenario())
+
+
+def test_startup_log_shows_the_watchlist_and_engine():
+    async def scenario():
+        store, cfg, miner, _c, _ch = _fixtures([1000.0])
+        app = DropDeckApp(store, cfg, miner, tick_s=3600, refresh_s=3600)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            text = _output_text(app)
+            assert "watchlist" in text.lower(), text
+            assert "Rustmas 2026" in text, text
+        store.close()
+    asyncio.run(scenario())
+
+
+def test_refresh_reports_what_it_fetched():
+    async def scenario():
+        store, cfg, miner, _c, _ch = _fixtures([1000.0])
+        seen = []
+        app = DropDeckApp(store, cfg, miner, tick_s=3600, refresh_s=3600,
+                          refresh=lambda: seen.append(1))
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            app.refresh_data()
+            await pilot.pause()
+            assert seen == [1], seen
+            text = _output_text(app).lower()
+            assert "refresh" in text, text
+            assert "campaign" in text, text
+        store.close()
+    asyncio.run(scenario())
+
+
+def test_new_decisions_appear_in_the_log():
+    async def scenario():
+        store, cfg, miner, _c, _ch = _fixtures([1000.0])
+        app = DropDeckApp(store, cfg, miner, tick_s=3600, refresh_s=3600)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            store.decide(Platform.KICK, "watch_start", {"channel": "oilrats"})
+            app.refresh_view()
+            await pilot.pause()
+            assert "oilrats" in _output_text(app), _output_text(app)
+        store.close()
+    asyncio.run(scenario())
+
+
+def test_prompt_has_room_to_type():
+    async def scenario():
+        store, cfg, miner, _c, _ch = _fixtures([1000.0])
+        app = DropDeckApp(store, cfg, miner, tick_s=3600, refresh_s=3600)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            # region is the visible box; size excludes the input border
+            assert app.query_one("#prompt", Input).region.height >= 5
+        store.close()
+    asyncio.run(scenario())
+
+
 def test_renders_at_a_tiny_terminal():
     async def scenario():
         store, cfg, miner, _c, _ch = _fixtures([1000.0])

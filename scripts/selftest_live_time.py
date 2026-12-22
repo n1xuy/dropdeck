@@ -98,6 +98,14 @@ def test_format_module_is_the_shared_implementation():
     assert tui.format_duration is ui_format.format_duration
 
 
+def test_format_span_shows_seconds_and_days():
+    assert ui_format.format_span(90) == "1:30:00"
+    assert ui_format.format_span(60) == "1:00:00"
+    assert ui_format.format_span(0) == "0:00"
+    assert ui_format.format_span(1440) == "1d 00:00"
+    assert ui_format.format_span(14996) == "10d 09:56"
+
+
 def test_format_duration():
     assert tui.format_duration(0) == "0:00"
     assert tui.format_duration(7) == "0:07"

@@ -17,7 +17,7 @@ from ..miner import Miner, State
 from ..models import Campaign, Platform
 from ..store import Store
 from . import commands
-from .format import format_duration
+from .format import format_duration, format_span
 
 
 def use_tui(plain: bool, is_tty: bool, once: bool = False) -> bool:
@@ -47,8 +47,8 @@ class DropDeckApp(App[None]):
     #accounts { height: 1; padding: 0 1; background: $boost; }
     #watch { height: 1; padding: 0 1; }
     #campaigns { height: 1fr; min-height: 5; }
-    #output { height: 8; border-top: solid $panel; }
-    #prompt { dock: bottom; height: 3; }
+    #output { height: 12; border-top: solid $panel; }
+    #prompt { dock: bottom; height: 5; }
     """
 
     def __init__(
@@ -70,6 +70,7 @@ class DropDeckApp(App[None]):
         # NOT `self.refresh`: that is Textual's own Widget.refresh(repaint=...) and
         # shadowing it breaks focus/blur handling with a TypeError.
         self.data_refresh = refresh
+        self._last_decision_id = 0
 
     # ------------------------------------------------------------------ layout
 
@@ -86,6 +87,8 @@ class DropDeckApp(App[None]):
         if not table.columns:
             table.add_columns("platform", "campaign", "reward", "progress", "claimed", "left")
         self.query_one("#prompt", Input).focus()
+        self._last_decision_id = self._newest_decision_id()
+        self._log_startup()
         self.refresh_view()
         self.set_interval(1.0, self.refresh_view)
         self.set_interval(self.tick_s, self.tick_miner)
@@ -129,10 +132,16 @@ class DropDeckApp(App[None]):
     def refresh_data(self) -> None:
         if self.data_refresh is None:
             return
+        from ..store import counts
+
         try:
             self.data_refresh()
         except Exception as exc:  # noqa: BLE001
             self.log_output(f"[red]refresh failed: {type(exc).__name__}: {exc}[/red]")
+            return
+        totals = counts(self.store)
+        self.log_output(f"[cyan]refresh[/cyan] {totals['campaigns']} campaigns, "
+                        f"{totals['channels']} channels, {totals['rewards']} rewards")
         self.refresh_view()
 
     # ------------------------------------------------------------------ rendering
@@ -143,6 +152,32 @@ class DropDeckApp(App[None]):
         self.query_one("#accounts", Static).update(header_line(self.store, self.cfg))
         self.query_one("#watch", Static).update(self._watch_line())
         self._fill_campaigns()
+        self._log_new_decisions()
+
+    def _newest_decision_id(self) -> int:
+        row = self.store.conn.execute(
+            "SELECT COALESCE(MAX(id), 0) AS n FROM decisions"
+        ).fetchone()
+        return int(row["n"])
+
+    def _log_startup(self) -> None:
+        from ..accounts import header_line
+
+        watchlist = ", ".join(self.cfg.watchlist) or "(empty - nothing will be mined)"
+        self.log_output(f"[bold]dropdeck[/bold] engine={self.cfg.engine}")
+        self.log_output(f"watchlist: {watchlist}")
+        self.log_output(header_line(self.store, self.cfg))
+        self.log_output("[dim]type help for commands[/dim]")
+
+    def _log_new_decisions(self) -> None:
+        rows = self.store.conn.execute(
+            "SELECT * FROM decisions WHERE id > ? ORDER BY id", (self._last_decision_id,)
+        ).fetchall()
+        for row in rows:
+            stamp = str(row["ts"])[11:19]
+            self.log_output(f"[dim]{stamp}[/dim] [bold]{row['kind']}[/bold] "
+                            f"{str(row['detail'])[:110]}")
+            self._last_decision_id = int(row["id"])
 
     def _watch_line(self) -> str:
         status = self.miner.status
@@ -150,7 +185,7 @@ class DropDeckApp(App[None]):
             elapsed = format_duration(self.miner.watched_seconds() or 0)
             return (f"[bold green]watching[/bold green] [bold]{status.channel}[/bold]"
                     f"  {status.campaign}  [bold cyan]{elapsed} this channel[/bold cyan]"
-                    f"  [dim]{status.minutes_mined}m total[/dim]")
+                    f"  [dim]{format_span(status.minutes_mined)} total[/dim]")
         detail = status.detail or "waiting for a campaign that needs minutes"
         return f"[yellow]{status.state.value.lower()}[/yellow] - {detail}"
 
@@ -173,7 +208,7 @@ class DropDeckApp(App[None]):
                 reward.name,
                 pct,
                 state,
-                f"{reward.minutes_left}m",
+                format_span(reward.minutes_left),
             ))
         if not rows:
             rows.append((f"{campaign.platform.label}{watched}", campaign.name, "-", "-", "-", "-"))
