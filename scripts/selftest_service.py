@@ -1,0 +1,161 @@
+"""Offline self-test: the single-threaded service that owns the DB, miner and command queue.
+
+Run: .venv\\Scripts\\python.exe scripts\\selftest_service.py
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ.setdefault("DROPDECK_HOME", tempfile.mkdtemp())
+
+from dropdeck.config import Config
+from dropdeck.miner import Miner
+from dropdeck.models import Campaign, Channel, Platform, Reward
+from dropdeck.service import Service
+from dropdeck.store import Store
+
+
+class FakeEngine:
+    name = "fake"
+
+    def start(self, platform, login):
+        return None
+
+    def stop(self):
+        return None
+
+    def healthy(self):
+        return True
+
+
+def _fixtures(now=None):
+    store = Store(Path(tempfile.mkdtemp()) / "t.db")
+    store.upsert_campaign(
+        Campaign(
+            platform=Platform.KICK,
+            campaign_id="camp-1",
+            name="Rustmas 2026",
+            slug="rust",
+            ends_at="2027-01-07T19:00:00Z",
+            rewards=[Reward(reward_id="r1", name="Sleigh", minutes_required=60)],
+            channels=[Channel(platform=Platform.KICK, campaign_id="camp-1", login="oilrats",
+                              live=True)],
+        )
+    )
+    cfg = Config.load()
+    cfg.data["watchlist"] = ["Rustmas 2026"]
+    miner = Miner(store, cfg, engine_factory=lambda mode: FakeEngine())
+    return store, cfg, miner
+
+
+def _service(**kwargs):
+    store, cfg, miner = _fixtures()
+    defaults = dict(tick_s=3600, refresh_s=3600, clock=lambda: 1000.0)
+    defaults.update(kwargs)
+    return Service(store, cfg, miner, **defaults), store
+
+
+def test_tick_answers_a_submitted_command():
+    svc, store = _service()
+    result: dict = {}
+    thread = threading.Thread(target=lambda: result.update(r=svc.submit("help", timeout=5)))
+    thread.start()
+    time.sleep(0.05)
+    svc.tick()
+    thread.join(5)
+    status, text = result["r"]
+    assert status == 200, (status, text)
+    assert "watch <name>" in text, text
+    store.close()
+
+
+def test_tick_updates_the_snapshot():
+    svc, store = _service()
+    svc.tick()
+    snap = svc.snapshot()
+    assert snap["engine"] == "auto"
+    assert "campaigns" in snap
+    store.close()
+
+
+def test_submit_times_out_with_503_when_nothing_ticks():
+    svc, store = _service()
+    status, text = svc.submit("help", timeout=0.1)
+    assert status == 503, status
+    assert "busy" in text.lower(), text
+    store.close()
+
+
+def test_tick_runs_the_scheduled_refresh():
+    now = [1000.0]
+    calls = []
+    svc, store = _service(refresh=lambda: calls.append(1), refresh_s=10, clock=lambda: now[0])
+    svc.tick()                      # first tick refreshes immediately
+    assert len(calls) == 1, calls
+    now[0] += 5                     # not due yet
+    svc.tick()
+    assert len(calls) == 1, calls
+    now[0] += 6                     # 11s since the last refresh
+    svc.tick()
+    assert len(calls) == 2, calls
+    store.close()
+
+
+def test_tick_survives_a_miner_exception():
+    class BoomEngine:
+        name = "boom"
+
+        def start(self, *args):
+            raise RuntimeError("no browser")
+
+        def stop(self):
+            pass
+
+        def healthy(self):
+            return False
+
+    store, cfg, _miner = _fixtures()
+    miner = Miner(store, cfg, engine_factory=lambda mode: BoomEngine())
+    svc = Service(store, cfg, miner, tick_s=3600, refresh_s=3600)
+    svc.tick()
+    assert svc.snapshot()["miner"]["state"] == "Idle"
+    store.close()
+
+
+def test_failed_refresh_is_recorded_not_raised():
+    def boom():
+        raise RuntimeError("network down")
+
+    svc, store = _service(refresh=boom, refresh_s=1, clock=lambda: 1e9)
+    svc.tick()
+    assert "network down" in svc.last_error, svc.last_error
+    assert svc.snapshot()["engine"] == "auto"   # snapshot still served
+    store.close()
+
+
+def test_running_flag_starts_false_and_stop_sets_it():
+    svc, store = _service()
+    assert svc.running is False
+    svc.stop()
+    assert svc.running is False
+    store.close()
+
+
+def main() -> int:
+    tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]
+    for test in tests:
+        test()
+        print(f"  ok  {test.__name__}")
+    print("\nALL SERVICE TESTS PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
