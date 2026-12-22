@@ -51,6 +51,13 @@ def main() -> int:
     print(f"\nchosen: {chosen.login if chosen else None}")
     assert chosen and chosen.login == "oilrats", "highest-score live channel should win"
 
+    # offline streamers are filtered out, never rerouted through
+    assert not any(v.channel.login == "offlineguy" for v in accepted), \
+        "an offline channel must never be a candidate"
+    offline = next(v for v in rejected if v.channel.login == "offlineguy")
+    print(f"offline rejection reason: {offline.reasons[-1]}")
+    assert "not live" in offline.reasons[-1], offline.reasons
+
     # offline the leader -> it must be demoted into a cooldown and the next one picked
     minutes = select.penalize(store, Platform.KICK, "oilrats", "streamer went offline")
     print(f"\npenalised oilrats for {minutes} min")

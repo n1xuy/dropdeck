@@ -62,6 +62,7 @@ class Miner:
         self.stall_restarts = 0
         self._progress_marker = (0, self.clock())
         self._challenge_until = 0.0
+        self._engine_restarts = 0
 
     # ------------------------------------------------------------------ selection
 
@@ -120,6 +121,8 @@ class Miner:
         )
         self._progress_marker = (minutes_start, self.clock())
         self.stall_restarts = 0
+        self._engine_restarts = 0
+        self._unhealthy_streak = 0
         self.platform = campaign.platform
         self.status = Status(
             state=State.WATCHING,
@@ -167,15 +170,29 @@ class Miner:
             self.status = Status(state=State.IDLE, detail=f"waiting {wait}s for bot-check cool-down")
             return self.status
         self.status.state = State.SELECTING
-        picked = self.pick()
-        if not picked:
-            self.status = Status(state=State.IDLE, detail="nothing on the watchlist needs minutes")
+        for _attempt in range(3):
+            picked = self.pick()
+            if not picked:
+                self.status = Status(state=State.IDLE,
+                                     detail="nothing on the watchlist needs minutes")
+                return self.status
+            campaign, channel = picked
+            if self.checker is not None:
+                live = self.checker.is_live(campaign.platform, channel.login)
+                if live is False:
+                    # Kick's category lists go stale; trust the live check, not the DB.
+                    self.store.set_channel_live(campaign.platform, campaign.campaign_id,
+                                                channel.login, False, "offline at pick time")
+                    self.store.decide(campaign.platform, "channel_stale",
+                                      {"channel": channel.login},
+                                      campaign_id=campaign.campaign_id)
+                    continue
+            try:
+                self.start_watching(campaign, channel)
+            except RuntimeError as exc:
+                self.status = Status(state=State.IDLE, detail=str(exc))
             return self.status
-        campaign, channel = picked
-        try:
-            self.start_watching(campaign, channel)
-        except RuntimeError as exc:
-            self.status = Status(state=State.IDLE, detail=str(exc))
+        self.status = Status(state=State.IDLE, detail="every known channel went offline")
         return self.status
 
     def _tick_watching(self) -> Status:
@@ -207,6 +224,36 @@ class Miner:
             self._challenge_until = self.clock() + backoff
             self.stop_watching("blocked by bot-verification challenge")
             return self.status
+        warmup = float(self.cfg.miner.get("warmup_s", 60))
+        # Grace only for the first page load: a restart that fails is a real failure.
+        warming_up = (self._engine_restarts == 0
+                      and self.status.watching_since is not None
+                      and self.clock() - self.status.watching_since < warmup)
+        if warming_up:
+            return self.status
+        if self.engine is None or not self.engine.healthy():
+            self._unhealthy_streak += 1
+            if self._unhealthy_streak < int(self.cfg.miner.get("unhealthy_ticks", 2)):
+                return self.status       # one bad sample is usually a reload or a GC pause
+            self._unhealthy_streak = 0
+            # The stream may well be fine - a crashed page, a locked profile or a killed
+            # browser all look identical here. Restart the engine before blaming the channel.
+            if self._engine_restarts < int(self.cfg.miner.get("restart_attempts", 1)):
+                self._engine_restarts += 1
+                self.store.decide(campaign.platform, "engine_restart",
+                                  {"channel": channel, "attempt": self._engine_restarts},
+                                  campaign_id=campaign.campaign_id)
+                try:
+                    if self.engine is not None:
+                        self.engine.stop()
+                    self.engine = self.engine_factory(self.cfg.engine)
+                    self.engine.start(campaign.platform, channel)
+                    return self.status
+                except Exception as exc:  # noqa: BLE001 - a failed restart is a real failure
+                    self.engine = None
+                    self.store.decide(campaign.platform, "engine_error",
+                                      {"channel": channel, "error": str(exc)},
+                                      campaign_id=campaign.campaign_id)
         if self.engine is None or not self.engine.healthy():
             self.store.decide(campaign.platform, "engine_unhealthy", {"channel": channel},
                               campaign_id=campaign.campaign_id)

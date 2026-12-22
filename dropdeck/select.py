@@ -61,6 +61,16 @@ def rank(campaign: Campaign, store: Store, policy: Policy,
             rejected.append(verdict)
             continue
 
+        if not channel.live:
+            # Watching an offline channel earns nothing; skip it instead of ranking it last.
+            verdict.accepted = False
+            verdict.reasons.append(
+                f"rejected: not live ({channel.reject_reason})" if channel.reject_reason
+                else "rejected: not live"
+            )
+            rejected.append(verdict)
+            continue
+
         until = store.cooldown_until(campaign.platform, channel.login)
         if until and until > utcnow():
             verdict.accepted = False
@@ -74,11 +84,7 @@ def rank(campaign: Campaign, store: Store, policy: Policy,
         ).fetchone()
         strikes = strikes_row["strikes"] if strikes_row else 0
 
-        if channel.live:
-            verdict.add(50, "live")
-        else:
-            # unknown liveness is better than known-offline
-            verdict.add(-25, "not reported live")
+        verdict.add(50, "live")
 
         if channel.viewers > 0:
             verdict.add(min(10.0, math.log10(1 + channel.viewers) * 3), f"{channel.viewers:,} viewers (stability)")

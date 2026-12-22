@@ -78,7 +78,8 @@ def main() -> int:
         engines.append(engine)
         return engine
 
-    miner = Miner(store, cfg, checker=checker, engine_factory=factory)
+    now = [1000.0]
+    miner = Miner(store, cfg, checker=checker, engine_factory=factory, clock=lambda: now[0])
 
     # 1. first tick picks the best live channel
     status = miner.tick()
@@ -99,29 +100,96 @@ def main() -> int:
     print(f"tick3 state={status.state.value} channel={status.channel}")
     assert status.state is State.WATCHING and status.channel == "beta"
 
-    # 4. engine dies -> penalised and stopped
+    # 4. a single bad sample is not a dead engine - two in a row are
+    now[0] += 61                     # past warmup_s
     engines[-1].alive = False
     status = miner.tick()
-    print(f"tick4 state={status.state.value} (engine died)")
+    print(f"tick4a state={status.state.value} channel={status.channel} (one bad sample)")
+    assert status.state is State.WATCHING, status.state
+    status = miner.tick()
+    print(f"tick4b state={status.state.value} channel={status.channel} (two bad samples -> restart)")
+    assert status.state is State.WATCHING, status.state
+    assert status.channel == "beta"
+    assert store.cooldown_until(Platform.KICK, "beta") is None, "engine trouble is not the streamer's fault"
+
+    # 5. engine still dead after the restart -> channel is penalised, mining stops cleanly
+    engines[-1].alive = False
+    status = miner.tick()
+    status = miner.tick()
+    print(f"tick5 state={status.state.value} (engine dead again)")
     assert status.state is State.IDLE
     until = store.cooldown_until(Platform.KICK, "beta")
     print(f"       beta cooldown until {until:%H:%M}")
     assert until is not None
 
-    # 5. only gamma (not live) is left: it may still be chosen but scores below live ones
+    # 6. only gamma (offline) is left -> nothing is watched instead of rerouting to it
     status = miner.tick()
-    print(f"tick5 state={status.state.value} channel={status.channel}")
-    assert status.state is State.WATCHING
+    print(f"tick6 state={status.state.value} channel={status.channel} (only offline left)")
+    assert status.state is State.IDLE
 
     sessions = store.conn.execute("SELECT channel, engine, end_reason FROM sessions ORDER BY id").fetchall()
     print("\nsessions recorded:")
     for row in sessions:
         print(f"  {row['channel']:<8} engine={row['engine']:<8} end={row['end_reason']}")
-    assert len(sessions) >= 3
+    assert len(sessions) >= 2, "alpha and beta were watched; gamma is offline and never touched"
 
     kinds = [r["kind"] for r in store.decisions(30)]
     print(f"\ndecision kinds: {sorted(set(kinds))}")
-    assert {"select", "watch_start", "channel_offline", "engine_unhealthy", "watch_stop"} <= set(kinds)
+    assert {"select", "watch_start", "channel_offline", "engine_restart",
+            "engine_unhealthy", "watch_stop"} <= set(kinds)
+
+    # 7. a channel the DB still calls live but the checker says is offline must not be watched
+    store.upsert_campaign(
+        Campaign(
+            platform=Platform.KICK, campaign_id="c2", name="Stale Drops", slug="stale",
+            ends_at="2027-01-05T00:00:00Z",
+            rewards=[Reward(reward_id="r2", name="Skin", minutes_required=60)],
+            channels=[Channel(platform=Platform.KICK, campaign_id="c2", login="ghost",
+                              live=True, viewers=9000)],
+        )
+    )
+    data2 = dict(DEFAULT_CONFIG)
+    data2["watchlist"] = ["Stale Drops"]
+    stale_miner = Miner(store, Config(data2), checker=checker, engine_factory=factory,
+                        clock=lambda: now[0])
+    checker.offline.add("ghost")      # the page says 'Offline - last live 21 hours ago'
+    del cfg  # noqa: F821 - the earlier scenario is finished
+    status = stale_miner.tick()
+    print(f"tick7 state={status.state.value} channel={status.channel} (stale 'live' channel)")
+    assert status.state is State.IDLE, status.state
+    row = store.conn.execute(
+        "SELECT live FROM channels WHERE campaign_id='c2' AND login='ghost'"
+    ).fetchone()
+    print(f"       ghost live flag now: {row['live']}")
+    assert not row["live"], "a channel found offline must be marked offline for selection"
+    kinds_now = [r["kind"] for r in store.decisions(50)]
+    assert "channel_stale" in kinds_now
+
+    # 8. a player that is still buffering during warm-up is not a failure
+    store.conn.execute("DELETE FROM cooldowns")
+    store.conn.commit()
+    now[0] += 10_000
+    miner = Miner(store, cfg2 := Config(data), checker=checker, engine_factory=factory,
+                  clock=lambda: now[0])
+    eager = factory("browser")
+    eager.alive = False          # unhealthy from the very first tick
+    miner.engine_factory = lambda mode: eager
+    status = miner.tick()
+    assert status.state is State.WATCHING, status.state
+    status = miner.tick()        # still inside warmup_s (60s default)
+    print(f"tick8 state={status.state.value} after an unhealthy tick inside warm-up")
+    assert status.state is State.WATCHING
+    kinds_now = [r["kind"] for r in store.decisions(50)]
+    assert "engine_unhealthy" not in kinds_now[:1], "warm-up must not be judged as a failure"
+
+    # engine profiles must be unique per instance, so two processes cannot fight over one
+    from dropdeck.engine import new_profile_dir
+
+    first = new_profile_dir(Platform.KICK)
+    second = new_profile_dir(Platform.KICK)
+    print(f"\nprofiles: {first.name} / {second.name}")
+    assert first != second, "every engine needs its own Chrome profile"
+    assert "kick" in first.name
 
     store.close()
     print("\nALL MINER TESTS PASSED")

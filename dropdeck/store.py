@@ -297,6 +297,15 @@ class Store:
             for r in rows
         ]
 
+    def set_channel_live(self, platform: Platform, campaign_id: str, login: str,
+                         live: bool, reason: str | None = None) -> None:
+        self.conn.execute(
+            "UPDATE channels SET live=?, reject_reason=?, checked_at=? "
+            "WHERE platform=? AND campaign_id=? AND login=?",
+            (int(live), reason, utcnow().isoformat(), platform.value, campaign_id, login),
+        )
+        self.conn.commit()
+
     def set_reward_progress(self, platform: Platform, campaign_id: str, reward_id: str, minutes: int) -> None:
         self.conn.execute(
             "UPDATE rewards SET minutes_mined=? WHERE platform=? AND campaign_id=? AND reward_id=?",

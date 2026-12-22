@@ -31,6 +31,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "idle_wake_minutes": 60,
         "restart_attempts": 1,
         "challenge_backoff_s": 120,
+        "warmup_s": 60,
+        "unhealthy_ticks": 2,
     },
 }
 

@@ -7,6 +7,9 @@ minutes, and it fails loudly rather than pretending.
 
 from __future__ import annotations
 
+import os
+import shutil
+import uuid
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -51,9 +54,17 @@ def _is_cloudflare_cookie(name: str) -> bool:
     return name in CLOUDFLARE_COOKIES or name.startswith("__cf") or name.startswith("_cf")
 
 
+def new_profile_dir(platform: Platform) -> Path:
+    """A fresh Chrome profile per engine instance.
+
+    Two processes sharing one profile make Chrome answer "Opening in existing browser
+    session" and the second engine never starts - which looked like a dying streamer.
+    """
+    return paths.BROWSER_DIR / f"{platform.value}-watch-{os.getpid()}-{uuid.uuid4().hex[:6]}"
+
+
 def _watch_profile(platform: Platform) -> tuple[Path, str]:
-    """A DropDeck-owned profile; cookies are refreshed from the saved session on each start."""
-    return paths.BROWSER_DIR / f"{platform.value}-watch", "chrome"
+    return new_profile_dir(platform), "chrome"
 
 
 class Engine(Protocol):
@@ -70,6 +81,7 @@ class BrowserEngine:
     name = "browser"
 
     def __init__(self) -> None:
+        self._profile: Path | None = None
         self._pw: Any = None
         self._context: Any = None
         self._page: Any = None
@@ -84,6 +96,7 @@ class BrowserEngine:
         session = load_session(platform) or {}
         profile, channel = _watch_profile(platform)
         profile.mkdir(parents=True, exist_ok=True)
+        self._profile = profile
 
         self._pw = sync_playwright().start()
         launch_kwargs: dict[str, Any] = {
@@ -206,6 +219,9 @@ class BrowserEngine:
             except Exception:
                 pass
             self._pw = None
+        if self._profile is not None:
+            shutil.rmtree(self._profile, ignore_errors=True)
+            self._profile = None
 
 
 class HttpEngine:
