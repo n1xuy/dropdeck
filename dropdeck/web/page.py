@@ -659,7 +659,7 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (button.dataset.act === "quit") {
-    if (!confirm("Stop DropDeck completely?\n\nThis closes both browsers, ends any "
+    if (!confirm("Stop DropDeck completely? This closes both browsers, ends any "
         + "watching session and stops the dashboard.")) return;
     act({action: "quit"}, button);
     return;

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -122,7 +123,11 @@ class Store:
     def __init__(self, path: Path | None = None) -> None:
         paths.ensure_dirs()
         self.path = Path(path or paths.DB_PATH)
-        self.conn = sqlite3.connect(str(self.path))
+        # discovery checks Kick channels in parallel worker threads; those workers only
+        # write audit rows, serialised by _audit_lock. Everything else stays on the
+        # service thread.
+        self._audit_lock = threading.Lock()
+        self.conn = sqlite3.connect(str(self.path), check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
@@ -413,11 +418,12 @@ class Store:
 
     def audit(self, platform: Platform, method: str, url: str, status: int | None,
               ms: int, note: str = "") -> None:
-        self.conn.execute(
-            "INSERT INTO http_audit(ts, platform, method, url, status, ms, note) VALUES(?,?,?,?,?,?,?)",
-            (utcnow().isoformat(), platform.value, method, url, status, ms, note),
-        )
-        self.conn.commit()
+        with self._audit_lock:
+            self.conn.execute(
+                "INSERT INTO http_audit(ts, platform, method, url, status, ms, note) VALUES(?,?,?,?,?,?,?)",
+                (utcnow().isoformat(), platform.value, method, url, status, ms, note),
+            )
+            self.conn.commit()
 
     def prune(self, keep_days: int = 14) -> None:
         cutoff = (utcnow() - timedelta(days=keep_days)).isoformat()

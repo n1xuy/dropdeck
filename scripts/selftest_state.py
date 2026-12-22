@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("DROPDECK_HOME", tempfile.mkdtemp())
 
 from dropdeck import auth
+from dropdeck.models import Platform
 from dropdeck.config import Config
 from dropdeck.miner import Miner
 from dropdeck.models import Campaign, Channel, Platform, Reward
@@ -184,6 +185,47 @@ def main() -> int:
     for test in tests:
         test()
         print(f"  ok  {test.__name__}")
+    print("\nALL STATE TESTS PASSED")
+    return 0
+
+
+def test_store_is_thread_safe():
+    """Parallel discovery workers share one Store; writes from worker threads must not raise."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from dropdeck.store import Store
+
+    with tempfile.TemporaryDirectory() as tmp:
+        store = Store(Path(tmp) / "t.db")
+        errors: list[BaseException] = []
+
+        def work(i: int) -> None:
+            try:
+                store.audit(Platform.KICK, "GET", f"https://x/{i}", 200, 5, "")
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        threads = [threading.Thread(target=work, args=(i,)) for i in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(work, range(8, 16)))
+        store.conn.commit()
+        rows = store.conn.execute("SELECT COUNT(*) FROM http_audit").fetchone()[0]
+        store.close()
+        assert not errors, errors
+        assert rows == 12, rows
+    print("  ok  test_store_is_thread_safe")
+
+
+def main() -> int:
+    tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]
+    for test in tests:
+        test()
+        if not test.__name__.startswith("test_store"):
+            print(f"  ok  {test.__name__}")
     print("\nALL STATE TESTS PASSED")
     return 0
 

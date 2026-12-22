@@ -136,6 +136,24 @@ def test_index_serves_the_page():
         store.close()
 
 
+def test_page_script_parses():
+    """PAGE is a plain string; a stray escape (e.g. \\n in an injected snippet) becomes a
+    raw newline inside a JS string and kills the whole script, disabling every button."""
+    import re, shutil, subprocess, tempfile
+    if not shutil.which("node"):
+        print("node not available; skipped")
+        return
+    js = re.search(r"<script>(.*)</script>", PAGE, re.S).group(1)
+    path = tempfile.mktemp(suffix=".js")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(js)
+    try:
+        result = subprocess.run(["node", "--check", path], capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr[:300]
+    finally:
+        os.unlink(path)
+
+
 def test_inventory_filters_to_watched_and_claimed():
     js = PAGE.index("function renderInventory")
     body = PAGE[js:js + 1800]
