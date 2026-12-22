@@ -3,27 +3,39 @@
 A local web dashboard for farming Twitch and Kick drop campaigns: sign in, pick the
 campaigns you want, and a headless Chrome player keeps the watch time ticking.
 
+## Install (first time)
+
+Requirements: Windows, Python 3.11+, and Google Chrome or Microsoft Edge installed.
+
+```cmd
+git clone https://github.com/n1xuy/dropdeck.git
+cd dropdeck
+python -m venv .venv
+.venv\Scripts\pip install .
+```
+
 ## Run
 
 ```cmd
-cd D:\schpg\dropdeck
-.venv\Scripts\python.exe -m dropdeck
+.venv\Scripts\drops
 ```
 
-That starts the dashboard on <http://127.0.0.1:8787/>, opens it in your browser, and runs
-the miner in the same process. Press Ctrl+C in the console to stop.
+(or `python -m dropdeck` — same thing). That starts the dashboard on
+<http://127.0.0.1:8787/>, opens it in your browser, and runs the miner in the same
+process. Stop it with the **Quit DropDeck** button in the page (asks for confirmation),
+or Ctrl+C in the console. Either way every browser it opened is closed.
 
-Options: `--port 8788`, `--no-browser`, `--host 127.0.0.1`. (`drops` is the same entry
-point if the package is installed.)
+Options: `--port 8788`, `--no-browser`, `--host 127.0.0.1`.
 
 ## Using the dashboard
 
 - **Mine** — what is being watched right now (live `H:MM:SS` clock), every campaign with
   a **Watch / Unwatch** button, and the watched rewards with progress, `claimed` and time
   left.
-- **Inventory** — every reward in every campaign; ready rewards get a **Claim** button.
+- **Inventory** — your claimed rewards plus the campaigns you are watching; ready
+  rewards get a **Claim** button.
 - **Accounts** — Twitch / Kick sign-in status with **Sign in** / **Sign out**. Sign in
-  opens a normal Chrome window on a DropDeck-owned profile; finish the login there and
+  opens a normal browser window on a DropDeck-owned profile; finish the login there and
   leave the window open until the page says the session was saved. Never uses your daily
   profile or types credentials for you.
 - **Log** — the miner's decision trail (channel selection, offline skips, cooldowns,

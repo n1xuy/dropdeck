@@ -19,7 +19,11 @@ from dropdeck.models import Platform
 
 
 def main() -> int:
-    client = KickClient()
+    try:
+        client = KickClient()
+    except Exception as exc:  # noqa: BLE001 - live test; skip without a session
+        print(f"skipped (no session): {exc}")
+        return 0
     streams = client.category_livestreams(13, limit=5)
     if not streams:
         print("no live Rust channels right now")
