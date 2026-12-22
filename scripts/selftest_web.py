@@ -23,6 +23,7 @@ from dropdeck.miner import Miner
 from dropdeck.models import Campaign, Channel, Platform, Reward
 from dropdeck.service import Service
 from dropdeck.store import Store
+from dropdeck.web.page import PAGE
 from dropdeck.web.server import make_server, serve_in_thread
 
 
@@ -133,6 +134,13 @@ def test_index_serves_the_page():
     finally:
         server.shutdown()
         store.close()
+
+
+def test_inventory_filters_to_watched_and_claimed():
+    js = PAGE.index("function renderInventory")
+    body = PAGE[js:js + 1800]
+    assert "c.watched" in body, "inventory must use the server-side watched flag"
+    assert "r.claimed || r.ready || r.watched" in body, "inventory filter rule"
 
 
 def test_command_endpoint_is_gone():

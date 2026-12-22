@@ -460,12 +460,13 @@ function renderWatchedRewards(platform, campaigns) {
 }
 
 function renderInventory(platform, campaigns) {
-  const all = campaigns.filter((c) => c.platform === platform)
-    .flatMap((c) => c.rewards.map((r) => ({...r, campaign: c.name})));
   const holder = $("inventory-" + platform);
+  const all = campaigns.filter((c) => c.platform === platform)
+    .flatMap((c) => c.rewards.map((r) => ({...r, campaign: c.name, watched: c.watched})))
+    .filter((r) => r.claimed || r.ready || r.watched);
   if (!all.length) {
-    setHtml(holder, `<div class="empty">No ${LABELS[platform]} rewards yet.<br>
-      Click Refresh to pull campaigns.</div>`);
+    setHtml(holder, `<div class="empty">Nothing claimed and nothing watched on
+      ${LABELS[platform]} yet.<br>Watch a campaign on the Mine tab to see it here.</div>`);
     return;
   }
   const claimed = all.filter((r) => r.claimed).length;
