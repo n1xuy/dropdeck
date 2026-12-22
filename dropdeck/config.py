@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+import copy
 import yaml
 
 from . import paths
@@ -49,7 +50,7 @@ def _norm(value: str) -> str:
 
 
 def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    out = dict(base)
+    out = copy.deepcopy(base)  # never share nested dicts with the caller's base
     for key, value in override.items():
         if isinstance(value, dict) and isinstance(out.get(key), dict):
             out[key] = _merge(out[key], value)
@@ -79,7 +80,7 @@ class Policy:
 
 @dataclass
 class Config:
-    data: dict[str, Any] = field(default_factory=lambda: dict(DEFAULT_CONFIG))
+    data: dict[str, Any] = field(default_factory=lambda: copy.deepcopy(DEFAULT_CONFIG))
 
     @classmethod
     def load(cls) -> "Config":

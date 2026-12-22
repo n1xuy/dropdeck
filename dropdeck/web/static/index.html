@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DropDeck</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">Drop<span>Deck</span></div>
+    <div class="who" id="who">loading…</div>
+    <nav aria-label="Sections">
+      <button type="button" data-go="mine" aria-current="page"><span class="dot"></span>Mine</button>
+      <button type="button" data-go="inventory"><span class="dot"></span>Inventory</button>
+      <button type="button" data-go="accounts"><span class="dot"></span>Accounts</button>
+      <button type="button" data-go="log"><span class="dot"></span>Log</button>
+      <button type="button" data-go="settings"><span class="dot"></span>Settings</button>
+    </nav>
+    <div class="sidebar-foot">
+      <span class="pill" id="pill-twitch">twitch · idle</span>
+      <span class="pill" id="pill-kick">kick · idle</span>
+      <span id="engine">engine —</span>
+      <button type="button" class="btn" data-act="refresh" data-act-label="Refresh">Refresh</button>
+      <button type="button" class="btn danger" data-act="quit" data-act-label="Stopping">Quit DropDeck</button>
+    </div>
+  </aside>
+
+  <main>
+    <div class="notice" id="notice" role="status" aria-live="polite"></div>
+
+    <section id="section-mine">
+      <h1>Mining</h1>
+      <p class="lede">Each platform is watched separately, with its own live clock. Pick campaigns below to start mining them.</p>
+      <div class="platform-grid">
+        <div class="card platform-card" id="mine-twitch">
+          <div class="platform-board" id="board-twitch"></div>
+          <div class="now" id="now-twitch"></div>
+          <h3>Watched campaigns</h3>
+          <div class="chips" id="watched-twitch"></div>
+          <div class="search-row">
+            <input class="search" id="search-twitch" placeholder="Search Twitch games or campaigns…" autocomplete="off" aria-label="Search Twitch campaigns">
+            <button type="button" class="btn" data-browse="twitch">Browse all</button>
+          </div>
+          <div id="campaigns-twitch" hidden></div>
+          <h3>Watched rewards</h3>
+          <div id="rewards-twitch"></div>
+        </div>
+        <div class="card platform-card" id="mine-kick">
+          <div class="platform-board" id="board-kick"></div>
+          <div class="now" id="now-kick"></div>
+          <h3>Watched campaigns</h3>
+          <div class="chips" id="watched-kick"></div>
+          <div class="search-row">
+            <input class="search" id="search-kick" placeholder="Search Kick games or campaigns…" autocomplete="off" aria-label="Search Kick campaigns">
+            <button type="button" class="btn" data-browse="kick">Browse all</button>
+          </div>
+          <div id="campaigns-kick" hidden></div>
+          <h3>Watched rewards</h3>
+          <div id="rewards-kick"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="section-inventory" hidden>
+      <h1>Inventory</h1>
+      <p class="lede">Every reward per platform. Ready ones can be claimed here.</p>
+      <div class="platform-grid">
+        <div class="card"><h2>Twitch</h2><div id="inventory-twitch"></div></div>
+        <div class="card"><h2>Kick</h2><div id="inventory-kick"></div></div>
+      </div>
+    </section>
+
+    <section id="section-accounts" hidden>
+      <h1>Accounts</h1>
+      <p class="lede">Sign in to Twitch and Kick so DropDeck can mine their drops. Sign-in opens a normal Chrome window; finish there and leave it open until the session is saved.</p>
+      <div class="card">
+        <div id="auth-status" class="auth-status" hidden></div>
+        <div id="accounts-list"></div>
+      </div>
+    </section>
+
+    <section id="section-log" hidden>
+      <h1>Log</h1>
+      <p class="lede">What the miners decided and why, newest first.</p>
+      <div class="card"><div id="log"></div></div>
+    </section>
+
+    <section id="section-settings" hidden>
+      <h1>Settings</h1>
+      <p class="lede">Your watchlist and what DropDeck is running with.</p>
+      <div class="card">
+        <h2>Watchlist</h2>
+        <div class="wl" id="watchlist"></div>
+      </div>
+      <div class="card">
+        <h2>Mining</h2>
+        <form id="settings-form" onsubmit="return false">
+        <div class="form-grid">
+          <div class="form-row"><label for="set-engine">Engine</label>
+            <select id="set-engine" data-setting="engine">
+              <option value="auto">auto</option>
+              <option value="browser">browser</option>
+            </select></div>
+          <div class="form-row"><label for="set-health_tick_s">Miner tick (s)</label>
+            <input type="number" id="set-health_tick_s" data-setting="miner.health_tick_s" min="5" max="600"></div>
+          <div class="form-row"><label for="set-progress_verify_s">Refresh interval (s)</label>
+            <input type="number" id="set-progress_verify_s" data-setting="miner.progress_verify_s" min="30" max="3600"></div>
+          <div class="form-row"><label for="set-stall_minutes">Stall minutes</label>
+            <input type="number" id="set-stall_minutes" data-setting="miner.stall_minutes" min="1" max="120"></div>
+          <div class="form-row"><label for="set-warmup_s">Warm-up (s)</label>
+            <input type="number" id="set-warmup_s" data-setting="miner.warmup_s" min="0" max="600"></div>
+          <div class="form-row"><label for="set-restart_attempts">Restart attempts</label>
+            <input type="number" id="set-restart_attempts" data-setting="miner.restart_attempts" min="0" max="5"></div>
+          <div class="form-row"><label for="set-challenge_backoff_s">Bot-check backoff (s)</label>
+            <input type="number" id="set-challenge_backoff_s" data-setting="miner.challenge_backoff_s" min="10" max="3600"></div>
+          <div class="form-row"><label for="set-unhealthy_ticks">Unhealthy ticks before action</label>
+            <input type="number" id="set-unhealthy_ticks" data-setting="miner.unhealthy_ticks" min="1" max="10"></div>
+          <div class="form-row"><label for="set-twitch-enabled">Twitch enabled</label>
+            <input type="checkbox" id="set-twitch-enabled" data-setting="accounts.twitch.enabled"></div>
+          <div class="form-row"><label for="set-kick-enabled">Kick enabled</label>
+            <input type="checkbox" id="set-kick-enabled" data-setting="accounts.kick.enabled"></div>
+        </div>
+        <button type="button" class="btn primary" data-act="save-settings" data-act-label="Saving">Save settings</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Runtime</h2>
+        <dl id="settings-rows" style="margin:0"></dl>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>

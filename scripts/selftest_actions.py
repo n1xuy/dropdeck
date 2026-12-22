@@ -51,6 +51,31 @@ class FakeAuth:
         return f"opening Chrome for {platform.label}"
 
 
+def test_set_platform_toggles():
+    store, cfg = _fixtures()
+    out = actions.run_action(store, cfg,
+                             {"action": "set-platform", "platform": "kick", "enabled": False})
+    assert cfg.platform_enabled("kick") is False
+    assert "disabled" in out.lower(), out
+    out = actions.run_action(store, cfg,
+                             {"action": "set-platform", "platform": "twitch", "enabled": True})
+    assert cfg.platform_enabled("twitch") is True
+    assert "enabled" in out.lower(), out
+    try:
+        actions.run_action(store, cfg,
+                           {"action": "set-platform", "platform": "youtube", "enabled": True})
+        raise AssertionError("unknown platform must be rejected")
+    except ValueError:
+        pass
+    # omitting "enabled" flips the server-side state
+    before = cfg.platform_enabled("kick")
+    actions.run_action(store, cfg, {"action": "set-platform", "platform": "kick"})
+    assert cfg.platform_enabled("kick") is not before
+    print("  ok  test_set_platform_toggles (flip)")
+    store.close()
+    print("  ok  test_set_platform_toggles")
+
+
 def test_watch_and_unwatch_round_trip():
     store, cfg = _fixtures()
     out = actions.run_action(store, cfg, {"action": "watch", "name": "  ROTK X KICK December "})

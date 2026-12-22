@@ -220,6 +220,13 @@ class Miner:
         if campaign is None:
             self.stop_watching("campaign disappeared")
             return self.status
+        # 0. still wanted? unwatching (or disabling the platform) ends the session now
+        if not self.cfg.is_watched(campaign.name, campaign.slug):
+            self.stop_watching("unwatched")
+            return self.status
+        if not self.cfg.platform_enabled(campaign.platform.value):
+            self.stop_watching("platform disabled")
+            return self.status
         if self.checker is not None:
             live = self.checker.is_live(campaign.platform, channel)
             if live is False:

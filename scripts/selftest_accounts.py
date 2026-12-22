@@ -56,6 +56,20 @@ def test_whoami_swallows_lookup_failure():
     assert client.whoami() is None
 
 
+def test_config_defaults_are_not_shared():
+    """Mutating one Config's nested data must never touch DEFAULT_CONFIG or other instances."""
+    from dropdeck.config import Config, DEFAULT_CONFIG
+    c = Config()
+    c.data["accounts"]["kick"]["enabled"] = False
+    assert DEFAULT_CONFIG["accounts"]["kick"]["enabled"] is True, "global default polluted"
+    fresh = Config()
+    assert fresh.platform_enabled("kick") is True, "new instance inherited the mutation"
+    # a load() whose override does not mention accounts must still get fresh defaults
+    c2 = Config({"watchlist": ["x"]})
+    assert c2.platform_enabled("kick") is True
+    print("  ok  test_config_defaults_are_not_shared")
+
+
 def main() -> int:
     tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]
     for test in tests:

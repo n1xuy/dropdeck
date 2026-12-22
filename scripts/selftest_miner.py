@@ -134,6 +134,35 @@ def main() -> int:
     print(f"tick6 state={status.state.value} channel={status.channel} (only offline left)")
     assert status.state is State.IDLE
 
+    # 7. unwatching the campaign being watched stops the session immediately
+    store.upsert_campaign(
+        Campaign(
+            platform=Platform.KICK, campaign_id="c9", name="Second Campaign", slug="second",
+            ends_at="2027-01-05T00:00:00Z",
+            rewards=[Reward(reward_id="r9", name="Item", minutes_required=60, minutes_mined=0)],
+            channels=[Channel(platform=Platform.KICK, campaign_id="c9", login="delta", live=True, viewers=10)],
+        )
+    )
+    cfg.data["watchlist"] = ["Second Campaign"]
+    status = miner.tick()
+    print(f"tick7 state={status.state.value} channel={status.channel} (fresh campaign)")
+    assert status.state is State.WATCHING and status.channel == "delta"
+    cfg.data["watchlist"] = []
+    status = miner.tick()
+    print(f"tick8 state={status.state.value} (unwatched mid-session)")
+    assert status.state is State.IDLE, "unwatch must stop the running session"
+    assert engines[-1].alive is not None  # engine object still usable; stop() was called
+
+    # 8. disabling the platform stops the running session too
+    cfg.data["watchlist"] = ["Second Campaign"]
+    status = miner.tick()
+    assert status.state is State.WATCHING
+    cfg.data["accounts"]["kick"]["enabled"] = False
+    status = miner.tick()
+    print(f"tick9 state={status.state.value} (platform disabled mid-session)")
+    assert status.state is State.IDLE, "disabling the platform must stop the running session"
+    cfg.data["accounts"]["kick"]["enabled"] = True
+
     sessions = store.conn.execute("SELECT channel, engine, end_reason FROM sessions ORDER BY id").fetchall()
     print("\nsessions recorded:")
     for row in sessions:

@@ -13,7 +13,8 @@ from .config import Config, MINER_SETTING_KEYS
 from .models import Platform
 from .store import Store
 
-ACTIONS = {"watch", "unwatch", "refresh", "claim", "settings", "sign_in", "sign_out"}
+ACTIONS = {"watch", "unwatch", "refresh", "claim", "settings", "sign_in", "sign_out",
+           "set-platform"}
 
 INT_SETTINGS: dict[str, tuple[int, int]] = {
     "miner.health_tick_s": (5, 600),
@@ -56,6 +57,25 @@ def _unwatch(cfg: Config, name: str) -> str:
     cfg.data["watchlist"] = [w for w in watchlist if w.lower() != name.lower()]
     cfg.save()
     return f"watchlist: {', '.join(cfg.watchlist) or '(empty)'}"
+
+
+def _set_platform(cfg: Config, payload: dict[str, Any]) -> str:
+    platform = str(payload.get("platform") or "").lower()
+    if platform not in ("twitch", "kick"):
+        raise ValueError(f"unknown platform {platform!r}")
+    if "enabled" in payload:
+        enabled = bool(payload.get("enabled"))
+    else:
+        # flip whatever the server currently has - the UI label may be a second stale
+        enabled = not cfg.platform_enabled(platform)
+    accounts = cfg.data.setdefault("accounts", {})
+    block = accounts.setdefault(platform, {})
+    block["enabled"] = enabled
+    cfg.save()
+    label = platform.capitalize()
+    if not enabled:
+        return f"{label} disabled - any current watch on it will stop"
+    return f"{label} enabled"
 
 
 def _refresh() -> str:
@@ -191,6 +211,8 @@ def run_action(store: Store, cfg: Config, payload: dict[str, Any],
         return _refresh()
     if action == "claim":
         return _claim(store, cfg, payload)
+    if action == "set-platform":
+        return _set_platform(cfg, payload)
     if action == "settings":
         return apply_settings(cfg, payload.get("values") or {})
     if action == "sign_in":

@@ -23,7 +23,7 @@ from dropdeck.miner import Miner
 from dropdeck.models import Campaign, Channel, Platform, Reward
 from dropdeck.service import Service
 from dropdeck.store import Store
-from dropdeck.web.page import PAGE
+from dropdeck.web.page import APP_JS, PAGE, STYLES_CSS
 from dropdeck.web.server import make_server, serve_in_thread
 
 
@@ -111,39 +111,42 @@ def test_index_serves_the_page():
         status, html = _get(base + "/")
         assert status == 200
         assert html.lstrip().lower().startswith("<!doctype html>"), html[:40]
-        assert "/api/state" in html
-        assert "/api/action" in html
         assert 'id="prompt"' not in html, "the command prompt is gone; the UI is click-driven"
         assert "<textarea" not in html, "no command bar"
         for section in ("mine", "inventory", "accounts", "log", "settings"):
             assert f'data-go="{section}"' in html, section
             assert f'id="section-{section}"' in html, section
-        for action in ("refresh", "watch", "unwatch", "claim", "sign_in", "sign_out",
-                       "save-settings"):
+        for action in ("refresh", "save-settings", "quit"):
             assert f'data-act="{action}"' in html, action
-        assert "/api/command" not in html
+        for action in ("watch", "unwatch", "claim", "sign_in", "sign_out"):
+            assert f'data-act="{action}"' in APP_JS, action  # rendered by the page script
+        assert "/api/command" not in html and "/api/command" not in APP_JS
         for pid in ("board-kick", "board-twitch", "search-kick", "search-twitch",
                     "watched-kick", "watched-twitch", "campaigns-kick", "campaigns-twitch",
                     "mine-kick", "mine-twitch"):
             assert f'id="{pid}"' in html, pid
         assert "<select" not in html.split("section-accounts")[0], "Mine has no dropdown"
         assert 'aria-current="page"' in html
-        assert "text-wrap: balance" in html, "headings should balance"
-        assert "tabular-nums" in html, "numbers should be tabular"
-        assert "linear-gradient" not in html, "no gradients"
+        assert "text-wrap: balance" in STYLES_CSS, "headings should balance"
+        assert "tabular-nums" in STYLES_CSS, "numbers should be tabular"
+        assert "linear-gradient" not in STYLES_CSS, "no gradients"
+        # static assets are served with proper content types
+        status, css = _get(base + "/styles.css")
+        assert status == 200 and css == STYLES_CSS
+        status, js = _get(base + "/app.js")
+        assert status == 200 and js == APP_JS
     finally:
         server.shutdown()
         store.close()
 
 
 def test_page_script_parses():
-    """PAGE is a plain string; a stray escape (e.g. \\n in an injected snippet) becomes a
-    raw newline inside a JS string and kills the whole script, disabling every button."""
-    import re, shutil, subprocess, tempfile
+    """The page script must parse: one syntax error kills every button on the page."""
+    import shutil, subprocess, tempfile
     if not shutil.which("node"):
         print("node not available; skipped")
         return
-    js = re.search(r"<script>(.*)</script>", PAGE, re.S).group(1)
+    js = APP_JS
     path = tempfile.mktemp(suffix=".js")
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(js)
@@ -154,9 +157,19 @@ def test_page_script_parses():
         os.unlink(path)
 
 
+def test_board_platform_toggle():
+    """Each board carries a Disable/Enable button that flips accounts.<platform>.enabled."""
+    assert 'data-act="set-platform"' in APP_JS, "board needs a platform toggle"
+    handler = APP_JS[APP_JS.index('button.dataset.act === "set-platform"'):]
+    head = handler[:400]
+    assert "set-platform" in head and "platform" in head, "toggle must send the platform"
+    assert "enabled" not in head.split("act(")[1].split(")")[0], "toggle must not send a stale enabled flag"
+    assert 'disabled' in APP_JS, "board should show a disabled state"
+
+
 def test_inventory_filters_to_watched_and_claimed():
-    js = PAGE.index("function renderInventory")
-    body = PAGE[js:js + 1800]
+    js = APP_JS.index("function renderInventory")
+    body = APP_JS[js:js + 1800]
     assert "c.watched" in body, "inventory must use the server-side watched flag"
     assert "r.claimed || r.ready || r.watched" in body, "inventory filter rule"
 

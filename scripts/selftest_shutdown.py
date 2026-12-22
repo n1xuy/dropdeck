@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from dropdeck import engine as engine_mod
 from dropdeck.miner import Miner, State, stop_mining_if_needed
-from dropdeck.web.page import PAGE
+from dropdeck.web.page import APP_JS, PAGE
 from dropdeck.web.server import make_server, serve_in_thread
 
 
@@ -71,7 +71,7 @@ def test_page_has_confirmed_quit_button():
     assert 'data-act="quit"' in PAGE, "page needs a Quit button"
     js = PAGE.index('data-act="quit"')
     window = PAGE[max(0, js - 400): js + 400] + PAGE
-    assert "confirm(" in PAGE, "Quit must ask for confirmation"
+    assert "confirm(" in APP_JS, "Quit must ask for confirmation"
     print("page: confirmed Quit button present")
 
 
@@ -104,10 +104,9 @@ def test_shutdown_action_stops_service():
 
 def test_quit_button_wired_in_page_script():
     # the click handler must confirm before posting quit
-    idx = PAGE.index("function act(") if "function act(" in PAGE else 0
     assert "quit" in PAGE
     assert PAGE.count('data-act="quit"') >= 1
-    handler = PAGE[PAGE.index('button.dataset.act === "save-settings"'):]
+    handler = APP_JS[APP_JS.index('button.dataset.act === "save-settings"'):]
     assert "quit" in handler, "click handler must special-case quit with a confirmation"
     print("page: quit wired into click handler")
 
