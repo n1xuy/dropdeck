@@ -10,6 +10,7 @@ minutes, and it fails loudly rather than pretending.
 
 from __future__ import annotations
 
+import ctypes
 import os
 import shutil
 import subprocess
@@ -83,6 +84,76 @@ def new_profile_dir(platform: Platform) -> Path:
     return paths.BROWSER_DIR / f"{platform.value}-watch-{os.getpid()}-{uuid.uuid4().hex[:6]}"
 
 
+# ---------------------------------------------------------------- Windows job object
+# A process assigned to a job with KILL_ON_JOB_CLOSE dies when the last job handle
+# closes - including when this Python process is killed or its console is closed,
+# which is exactly when Chrome would otherwise be orphaned.
+
+_JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+
+
+if os.name == "nt":  # pragma: no cover - platform specific
+
+    class _IO_COUNTERS(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_ulonglong) for _ in range(6)]
+
+    class _BASIC_LIMIT(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_longlong),
+            ("PerJobUserTimeLimit", ctypes.c_longlong),
+            ("LimitFlags", ctypes.c_uint32),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", ctypes.c_uint32),
+            ("Affinity", ctypes.POINTER(ctypes.c_ulonglong)),
+            ("PriorityClass", ctypes.c_uint32),
+            ("SchedulingClass", ctypes.c_uint32),
+        ]
+
+    class _EXT_LIMIT(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", _BASIC_LIMIT),
+            ("IoInfo", _IO_COUNTERS),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+
+def assign_to_kill_job(pid: int):
+    """Put `pid` (and its children) in a job that kills them when the handle closes.
+
+    Returns the job handle (an int on Windows) or None where jobs are unavailable.
+    """
+    if os.name != "nt":  # pragma: no cover - platform specific
+        return None
+    kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+    job = kernel32.CreateJobObjectW(None, None)
+    if not job:
+        return None
+    info = _EXT_LIMIT()  # type: ignore[name-defined]
+    info.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if not kernel32.SetInformationJobObject(
+        job, _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+        ctypes.byref(info), ctypes.sizeof(info),
+    ):
+        kernel32.CloseHandle(job)
+        return None
+    # PROCESS_SET_QUOTA | PROCESS_TERMINATE
+    proc = kernel32.OpenProcess(0x0101, False, pid)
+    if proc:
+        kernel32.AssignProcessToJobObject(job, proc)
+        kernel32.CloseHandle(proc)
+    return job
+
+
+def close_job(job) -> None:
+    if job and os.name == "nt":  # pragma: no cover - platform specific
+        ctypes.windll.kernel32.CloseHandle(job)  # type: ignore[attr-defined]
+
+
 class Engine(Protocol):
     name: str
 
@@ -99,6 +170,7 @@ class BrowserEngine:
     def __init__(self) -> None:
         self._profile: Path | None = None
         self._proc: subprocess.Popen | None = None
+        self._job = None
         self._cdp: CDP | None = None
         self._session: str | None = None
         self._platform: Platform | None = None
@@ -164,6 +236,7 @@ class BrowserEngine:
         args.append("about:blank")
 
         self._proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self._job = assign_to_kill_job(self._proc.pid)
         try:
             ws_url = wait_for_cdp(f"http://127.0.0.1:{port}")
             self._cdp = CDP(ws_url)
@@ -292,6 +365,8 @@ class BrowserEngine:
                     process.terminate()
                 except Exception:
                     pass
+        job, self._job = self._job, None
+        close_job(job)  # anything Chrome left behind dies with the job
         if self._profile is not None:
             shutil.rmtree(self._profile, ignore_errors=True)
             self._profile = None

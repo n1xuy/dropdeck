@@ -335,7 +335,7 @@ def now_iso() -> str:
 
 def stop_mining_if_needed(miner: Miner) -> None:
     """Close an open watch session (and its browser) when the UI exits, however it exits."""
-    if miner.status.state is not State.WATCHING:
+    if miner.engine is None:
         return
     try:
         miner.stop_watching("interrupted")

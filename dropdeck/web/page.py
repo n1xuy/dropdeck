@@ -197,6 +197,7 @@ PAGE = """<!doctype html>
       <span class="pill" id="pill-kick">kick · idle</span>
       <span id="engine">engine —</span>
       <button type="button" class="btn" data-act="refresh" data-act-label="Refresh">Refresh</button>
+      <button type="button" class="btn danger" data-act="quit" data-act-label="Stopping">Quit DropDeck</button>
     </div>
   </aside>
 
@@ -655,6 +656,12 @@ document.addEventListener("click", (event) => {
   if (!button) return;
   if (button.dataset.act === "save-settings") {
     act({action: "settings", values: collectSettings()}, button);
+    return;
+  }
+  if (button.dataset.act === "quit") {
+    if (!confirm("Stop DropDeck completely?\n\nThis closes both browsers, ends any "
+        + "watching session and stops the dashboard.")) return;
+    act({action: "quit"}, button);
     return;
   }
   const payload = {action: button.dataset.act};

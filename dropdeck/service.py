@@ -54,6 +54,7 @@ class Service:
         self._lock = threading.Lock()
         self._snapshot: dict[str, Any] = {}
         self._running = False
+        self.shutdown_requested = False
         self._last_refresh = float("-inf")  # refresh on the first tick, so the page is never empty
         self._last_tick = float("-inf")
         self.refresh_snapshot()
@@ -62,9 +63,14 @@ class Service:
 
     @property
     def running(self) -> bool:
-        return self._running
+        return self._running and not self.shutdown_requested
 
     def stop(self) -> None:
+        self._running = False
+
+    def request_shutdown(self) -> None:
+        """The Quit button: stop serving, stop mining, let the launcher clean up."""
+        self.shutdown_requested = True
         self._running = False
 
     def snapshot(self) -> dict[str, Any]:

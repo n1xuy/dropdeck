@@ -67,6 +67,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"ok": False, "error": "body must be a JSON object"})
             return
         action = payload.get("action")
+        if action == "quit":
+            self.service.request_shutdown()
+            self._json(200, {"ok": True, "output": "stopping DropDeck - closing browsers"})
+            return
         if action not in ACTIONS:
             self._json(400, {"ok": False, "error": f"unknown action {action!r}"})
             return

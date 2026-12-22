@@ -67,6 +67,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     try:
         while True:
             service.step()          # 1 s: answers actions + refreshes the live clock
+            if not service.running:  # the Quit button sets the shutdown flag
+                break
             time.sleep(1.0)
     except KeyboardInterrupt:
         print("stopping")
