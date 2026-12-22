@@ -1,0 +1,86 @@
+"""Loopback HTTP frontend for the dashboard: stdlib only.
+
+Handlers never touch the database or the miner. They read the service's cached snapshot and
+hand commands to the service thread through its queue.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+from ..service import Service
+from .page import PAGE
+
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8787
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "DropDeck"
+    service: Service  # set on the subclass created by make_server
+
+    def log_message(self, fmt: str, *args: Any) -> None:  # keep the console quiet
+        return
+
+    # ---------------------------------------------------------------- plumbing
+
+    def _send(self, status: int, body: bytes, content_type: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, status: int, payload: dict[str, Any]) -> None:
+        self._send(status, json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                   "application/json; charset=utf-8")
+
+    # ---------------------------------------------------------------- routes
+
+    def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        if self.path in ("/", "/index.html"):
+            self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
+            return
+        if self.path == "/api/state":
+            self._json(200, {"ok": True, "state": self.service.snapshot()})
+            return
+        self._json(404, {"ok": False, "error": "not found"})
+
+    def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        if self.path != "/api/command":
+            self._json(404, {"ok": False, "error": "not found"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(length) or b"{}")
+        except (ValueError, TypeError):
+            self._json(400, {"ok": False, "error": "body must be JSON"})
+            return
+        line = payload.get("line") if isinstance(payload, dict) else None
+        if not isinstance(line, str) or not line.strip():
+            self._json(400, {"ok": False, "error": "missing 'line'"})
+            return
+
+        status, output = self.service.submit(line)
+        self._json(status, {"ok": status == 200, "output": output})
+
+
+def make_server(service: Service, host: str = DEFAULT_HOST,
+                port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
+    handler = type("BoundHandler", (Handler,), {"service": service})
+    try:
+        server = ThreadingHTTPServer((host, port), handler)
+    except OSError as exc:
+        raise OSError(f"port {port} is already in use on {host}: {exc}") from exc
+    server.daemon_threads = True
+    return server
+
+
+def serve_in_thread(server: ThreadingHTTPServer) -> threading.Thread:
+    thread = threading.Thread(target=server.serve_forever, name="dropdeck-web", daemon=True)
+    thread.start()
+    return thread

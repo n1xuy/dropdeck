@@ -1,0 +1,197 @@
+"""Offline self-test: the loopback HTTP dashboard.
+
+Run: .venv\\Scripts\\python.exe scripts\\selftest_web.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ.setdefault("DROPDECK_HOME", tempfile.mkdtemp())
+
+from dropdeck.config import Config
+from dropdeck.miner import Miner
+from dropdeck.models import Campaign, Channel, Platform, Reward
+from dropdeck.service import Service
+from dropdeck.store import Store
+from dropdeck.web.server import make_server, serve_in_thread
+
+
+class FakeEngine:
+    name = "fake"
+
+    def start(self, platform, login):
+        return None
+
+    def stop(self):
+        return None
+
+    def healthy(self):
+        return True
+
+
+def _fixtures():
+    store = Store(Path(tempfile.mkdtemp()) / "t.db")
+    store.upsert_campaign(
+        Campaign(
+            platform=Platform.KICK,
+            campaign_id="camp-1",
+            name="Rustmas 2026",
+            slug="rust",
+            ends_at="2027-01-07T19:00:00Z",
+            rewards=[Reward(reward_id="r1", name="Sleigh", minutes_required=60)],
+            channels=[Channel(platform=Platform.KICK, campaign_id="camp-1", login="oilrats",
+                              live=True)],
+        )
+    )
+    store.upsert_account(Platform.KICK, "axiomten", "")
+    cfg = Config.load()
+    cfg.data["watchlist"] = ["Rustmas 2026"]
+    miner = Miner(store, cfg, engine_factory=lambda mode: FakeEngine())
+    service = Service(store, cfg, miner, tick_s=3600, refresh_s=3600)
+    return service, store
+
+
+def _start(service):
+    server = make_server(service, port=0)
+    thread = serve_in_thread(server)
+    host, port = server.server_address[:2]
+    return server, thread, f"http://{host}:{port}"
+
+
+def _get(url: str) -> tuple[int, str]:
+    try:
+        with urllib.request.urlopen(url, timeout=5) as response:
+            return response.status, response.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read().decode("utf-8")
+
+
+def _post(url: str, payload: bytes) -> tuple[int, str]:
+    request = urllib.request.Request(
+        url, data=payload, headers={"Content-Type": "application/json"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read().decode("utf-8")
+
+
+def test_state_endpoint_returns_the_snapshot():
+    service, store = _fixtures()
+    service.tick()
+    server, _thread, base = _start(service)
+    try:
+        status, body = _get(base + "/api/state")
+        assert status == 200, status
+        data = json.loads(body)
+        assert data["ok"] is True
+        assert {"accounts", "miner", "campaigns", "decisions"} <= set(data["state"])
+        assert data["state"]["campaigns"][0]["name"] == "Rustmas 2026"
+    finally:
+        server.shutdown()
+        store.close()
+
+
+def test_index_serves_the_page():
+    service, store = _fixtures()
+    server, _thread, base = _start(service)
+    try:
+        status, html = _get(base + "/")
+        assert status == 200
+        assert html.lstrip().lower().startswith("<!doctype html>"), html[:40]
+        assert 'id="prompt"' in html
+        assert "/api/state" in html
+    finally:
+        server.shutdown()
+        store.close()
+
+
+def test_command_round_trips_through_the_service():
+    service, store = _fixtures()
+    server, _thread, base = _start(service)
+    result: dict = {}
+
+    def post():
+        result["r"] = _post(base + "/api/command", json.dumps({"line": "help"}).encode())
+
+    thread = threading.Thread(target=post)
+    thread.start()
+    time.sleep(0.1)
+    service.tick()          # the service thread answers queued commands
+    thread.join(5)
+    try:
+        status, body = result["r"]
+        assert status == 200, (status, body)
+        payload = json.loads(body)
+        assert payload["ok"] is True
+        assert "watch <name>" in payload["output"]
+    finally:
+        server.shutdown()
+        store.close()
+
+
+def test_bad_json_is_a_400():
+    service, store = _fixtures()
+    server, _thread, base = _start(service)
+    try:
+        status, _body = _post(base + "/api/command", b"{not json")
+        assert status == 400, status
+    finally:
+        server.shutdown()
+        store.close()
+
+
+def test_missing_line_is_a_400():
+    service, store = _fixtures()
+    server, _thread, base = _start(service)
+    try:
+        status, _body = _post(base + "/api/command", json.dumps({}).encode())
+        assert status == 400, status
+    finally:
+        server.shutdown()
+        store.close()
+
+
+def test_unknown_path_is_404():
+    service, store = _fixtures()
+    server, _thread, base = _start(service)
+    try:
+        status, _body = _get(base + "/nope")
+        assert status == 404, status
+    finally:
+        server.shutdown()
+        store.close()
+
+
+def test_server_binds_loopback_only():
+    service, store = _fixtures()
+    server, _thread, _base = _start(service)
+    try:
+        assert server.server_address[0] == "127.0.0.1", server.server_address
+    finally:
+        server.shutdown()
+        store.close()
+
+
+def main() -> int:
+    tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]
+    for test in tests:
+        test()
+        print(f"  ok  {test.__name__}")
+    print("\nALL WEB TESTS PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
