@@ -37,10 +37,12 @@ def _watch(cfg: Config, name: str) -> str:
     if not name:
         return "usage: watch <campaign>"
     watchlist = cfg.watchlist
+    added = False
     if name.lower() not in [w.lower() for w in watchlist]:
         watchlist.append(name)
         cfg.data["watchlist"] = watchlist
         cfg.save()
+        added = True
     return f"watchlist: {', '.join(cfg.watchlist)}"
 
 

@@ -74,10 +74,15 @@ class Service:
     def submit_action(self, payload: dict[str, Any], timeout: float = 30.0) -> tuple[int, str]:
         """Hand a structured action (the web buttons) to the service thread."""
         reply: queue.Queue = queue.Queue(maxsize=1)
-        self._queue.put((
-            lambda: actions.run_action(self.store, self.cfg, payload, auth=self.auth),
-            reply,
-        ))
+
+        def job():
+            result = actions.run_action(self.store, self.cfg, payload, auth=self.auth)
+            if payload.get("action") in ("watch", "unwatch"):
+                # channels are discovered during refresh; do it right after this step
+                self._last_refresh = float("-inf")
+            return result
+
+        self._queue.put((job, reply))
         try:
             return reply.get(timeout=timeout)
         except queue.Empty:
@@ -121,6 +126,8 @@ class Service:
         self._drain_actions()
         if self.auth.take_saved():
             self._last_refresh = float("-inf")
+        if self._last_refresh == float("-inf"):
+            self.refresh_snapshot()      # show the new watchlist immediately
             self._maybe_refresh()
         now = self.clock()
         if now - self._last_tick >= self._tick_interval():

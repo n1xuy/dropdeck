@@ -225,6 +225,25 @@ class Store:
             )
         self.conn.commit()
 
+    def prune_campaigns(self, platform: Platform, keep_ids: set[str]) -> None:
+        """Drop campaigns (and their rewards/channels) that the platform no longer lists."""
+        rows = self.conn.execute(
+            "SELECT campaign_id FROM campaigns WHERE platform=?", (platform.value,)
+        ).fetchall()
+        stale = [row["campaign_id"] for row in rows if row["campaign_id"] not in keep_ids]
+        for campaign_id in stale:
+            for table in ("rewards", "channels"):
+                self.conn.execute(
+                    f"DELETE FROM {table} WHERE platform=? AND campaign_id=?",
+                    (platform.value, campaign_id),
+                )
+            self.conn.execute(
+                "DELETE FROM campaigns WHERE platform=? AND campaign_id=?",
+                (platform.value, campaign_id),
+            )
+        if stale:
+            self.conn.commit()
+
     def campaigns(self, platform: Platform | None = None) -> list[Campaign]:
         sql = "SELECT * FROM campaigns"
         args: tuple[Any, ...] = ()

@@ -138,13 +138,21 @@ PAGE = """<!doctype html>
   /* ------------------------------------------------------ per-platform mine */
   .platform-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
   .platform-card { margin-bottom: 0; }
-  .platform-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-  .platform-select {
+  .platform-board { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+                    padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .board-platform { font-size: 17px; font-weight: 650; letter-spacing: -0.015em; }
+  .board-user { color: var(--muted); }
+  .board-time { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .board-time.live { color: var(--accent); font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; min-height: 24px; }
+  .search-row { display: flex; gap: 8px; margin: 12px 0; }
+  .search {
     flex: 1; min-width: 0; background: var(--panel-2); color: var(--fg);
-    border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px;
-    font: inherit; font-weight: 600; font-variant-numeric: tabular-nums;
+    border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; font: inherit;
   }
-  .platform-select:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .search:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .search::placeholder { color: var(--faint); }
+  .browse-count { color: var(--faint); font-size: 12px; margin: 0 0 8px; }
 
   .settings-row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0;
                   border-bottom: 1px solid var(--line); }
@@ -200,22 +208,28 @@ PAGE = """<!doctype html>
       <p class="lede">Each platform is watched separately, with its own live clock. Pick campaigns below to start mining them.</p>
       <div class="platform-grid">
         <div class="card platform-card" id="mine-twitch">
-          <div class="platform-head">
-            <select class="platform-select" id="select-twitch" aria-label="Twitch account"></select>
-          </div>
+          <div class="platform-board" id="board-twitch"></div>
           <div class="now" id="now-twitch"></div>
-          <h3>Campaigns</h3>
-          <div id="campaigns-twitch"></div>
+          <h3>Watched campaigns</h3>
+          <div class="chips" id="watched-twitch"></div>
+          <div class="search-row">
+            <input class="search" id="search-twitch" placeholder="Search Twitch games or campaigns…" autocomplete="off" aria-label="Search Twitch campaigns">
+            <button type="button" class="btn" data-browse="twitch">Browse all</button>
+          </div>
+          <div id="campaigns-twitch" hidden></div>
           <h3>Watched rewards</h3>
           <div id="rewards-twitch"></div>
         </div>
         <div class="card platform-card" id="mine-kick">
-          <div class="platform-head">
-            <select class="platform-select" id="select-kick" aria-label="Kick account"></select>
-          </div>
+          <div class="platform-board" id="board-kick"></div>
           <div class="now" id="now-kick"></div>
-          <h3>Campaigns</h3>
-          <div id="campaigns-kick"></div>
+          <h3>Watched campaigns</h3>
+          <div class="chips" id="watched-kick"></div>
+          <div class="search-row">
+            <input class="search" id="search-kick" placeholder="Search Kick games or campaigns…" autocomplete="off" aria-label="Search Kick campaigns">
+            <button type="button" class="btn" data-browse="kick">Browse all</button>
+          </div>
+          <div id="campaigns-kick" hidden></div>
           <h3>Watched rewards</h3>
           <div id="rewards-kick"></div>
         </div>
@@ -298,6 +312,13 @@ const PLATFORMS = ["twitch", "kick"];
 const LABELS = {twitch: "Twitch", kick: "Kick"};
 const fmt = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
+function setHtml(target, html) {
+  const el = typeof target === "string" ? $(target) : target;
+  if (!el || el._html === html) return;
+  el.innerHTML = html;
+  el._html = html;
+}
+
 /* ------------------------------------------------------------- navigation */
 function show(section) {
   const known = ["mine", "inventory", "accounts", "log", "settings"];
@@ -325,9 +346,9 @@ function meter(pct, done) {
 }
 
 function renderWho(accounts) {
-  $("who").innerHTML = accounts.map((a) => a.signed_in
+  setHtml("who", accounts.map((a) => a.signed_in
     ? `<b>${fmt(a.platform)}</b> ${fmt(a.username)}`
-    : `<span class="faint">${fmt(a.platform)} not signed in</span>`).join("<br>");
+    : `<span class="faint">${fmt(a.platform)} not signed in</span>`).join("<br>"));
 }
 
 function platformAccount(accounts, platform) {
@@ -335,44 +356,48 @@ function platformAccount(accounts, platform) {
                                                             username: "not signed in", signed_in: false};
 }
 
-function fillPlatformSelect(platform, accounts, miner) {
-  const select = $("select-" + platform);
+const ui = {search: {twitch: "", kick: ""}, browse: {twitch: false, kick: false}, campaigns: []};
+
+function renderBoard(platform, accounts, miner) {
   const account = platformAccount(accounts, platform);
-  let status;
-  if (miner.state === "Watching") status = `watching ${miner.channel} · ${miner.elapsed_text}`;
-  else status = "idle";
-  const label = `${account.label} · ${account.signed_in ? account.username : "not signed in"} — ${status}`;
-  if (select.dataset.label !== label) {
-    select.innerHTML = `<option value="${platform}">${fmt(label)}</option>`;
-    select.dataset.label = label;
-  }
+  const who = account.signed_in ? account.username : "not signed in";
+  const watching = miner.state === "Watching";
+  const status = watching ? `${miner.elapsed_text} this channel · ${miner.channel}` : "idle";
+  setHtml("board-" + platform,
+    `<span class="board-platform">${LABELS[platform]}</span>` +
+    `<span class="board-user">${fmt(who)}</span>` +
+    `<span class="board-time${watching ? " live" : ""}">${fmt(status)}</span>`);
 }
 
-function renderNow(platform, miner) {
-  if (miner.state === "Watching") {
-    $("now-" + platform).innerHTML = `<div class="now-line">
-      <span class="now-channel">${fmt(miner.channel)}</span>
-      <span class="now-campaign">${fmt(miner.campaign)}</span>
-      <span class="clock">${fmt(miner.elapsed_text)}</span>
-      <span class="muted">this channel · ${fmt(miner.total_text)} total</span>
-    </div>`;
-  } else {
-    const detail = miner.detail || "waiting for a campaign that needs minutes";
-    $("now-" + platform).innerHTML = `<div class="now-line">
-      <span class="now-channel" style="font-size:15px">${fmt(miner.state.toLowerCase())}</span>
-      <span class="muted">${fmt(detail)}</span>
-    </div>`;
-  }
-}
-
-function renderPlatformCampaigns(platform, campaigns) {
-  const mine = campaigns.filter((c) => c.platform === platform);
-  if (!mine.length) {
-    $("campaigns-" + platform).innerHTML = `<div class="empty">No ${LABELS[platform]} campaigns yet.<br>
-      <button type="button" class="btn" data-act="refresh" data-act-label="Refreshing">Refresh</button></div>`;
+function renderWatchedChips(platform, campaigns) {
+  const watched = campaigns.filter((c) => c.platform === platform && c.watched);
+  const holder = $("watched-" + platform);
+  if (!watched.length) {
+    setHtml(holder, `<span class="faint">Nothing watched on ${LABELS[platform]} yet — search or browse to add one.</span>`);
     return;
   }
-  const rows = mine.map((c) => {
+  setHtml(holder, watched.map((c) => `<span class="chip watch">${fmt(c.name)}${
+    c.game ? ` <span class="faint">· ${fmt(c.game)}</span>` : ""}
+    <button type="button" aria-label="Unwatch ${fmt(c.name)}" data-act="unwatch"
+            data-name="${fmt(c.name)}" data-act-label="Unwatching">×</button></span>`).join(""));
+}
+
+function renderCampaignBrowser(platform, campaigns) {
+  const holder = $("campaigns-" + platform);
+  const query = ui.search[platform];
+  const open = ui.browse[platform] || query.length > 0;
+  holder.hidden = !open;
+  if (!open) { setHtml(holder, ""); return; }
+  let mine = campaigns.filter((c) => c.platform === platform);
+  if (query) {
+    mine = mine.filter((c) => `${c.name} ${c.game || ""}`.toLowerCase().includes(query));
+  }
+  if (!mine.length) {
+    setHtml(holder, `<div class="empty">No ${LABELS[platform]} campaigns match “${fmt(query)}”.</div>`);
+    return;
+  }
+  const shown = mine.slice(0, 80);
+  const rows = shown.map((c) => {
     const button = c.watched
       ? `<button type="button" class="btn danger" data-act="unwatch" data-name="${fmt(c.name)}"
            data-act-label="Unwatching">Unwatch</button>`
@@ -384,16 +409,36 @@ function renderPlatformCampaigns(platform, campaigns) {
       <td class="actions">${button}</td>
     </tr>`;
   }).join("");
-  $("campaigns-" + platform).innerHTML = `<table>
+  const count = mine.length > shown.length
+    ? `showing ${shown.length} of ${mine.length} — type to narrow the search`
+    : `${mine.length} campaign${mine.length === 1 ? "" : "s"}`;
+  setHtml(holder, `<p class="browse-count">${count}</p><table>
     <thead><tr><th>Campaign / game</th><th>Rewards</th><th></th></tr></thead>
-    <tbody>${rows}</tbody></table>`;
+    <tbody>${rows}</tbody></table>`);
+}
+
+function renderNow(platform, miner) {
+  if (miner.state === "Watching") {
+    setHtml("now-" + platform, `<div class="now-line">
+      <span class="now-channel">${fmt(miner.channel)}</span>
+      <span class="now-campaign">${fmt(miner.campaign)}</span>
+      <span class="clock">${fmt(miner.elapsed_text)}</span>
+      <span class="muted">this channel · ${fmt(miner.total_text)} total</span>
+    </div>`);
+  } else {
+    const detail = miner.detail || "waiting for a campaign that needs minutes";
+    setHtml("now-" + platform, `<div class="now-line">
+      <span class="now-channel" style="font-size:15px">${fmt(miner.state.toLowerCase())}</span>
+      <span class="muted">${fmt(detail)}</span>
+    </div>`);
+  }
 }
 
 function renderWatchedRewards(platform, campaigns) {
   const watched = campaigns.filter((c) => c.platform === platform && c.watched);
   if (!watched.length) {
-    $("rewards-" + platform).innerHTML = `<div class="empty">Nothing is being mined on ${LABELS[platform]}.<br>
-      Pick a campaign above and click <b>Watch</b>.</div>`;
+    setHtml("rewards-" + platform, `<div class="empty">Nothing is being mined on ${LABELS[platform]}.<br>
+      Pick a campaign above and click <b>Watch</b>.</div>`);
     return;
   }
   const rows = [];
@@ -409,9 +454,9 @@ function renderWatchedRewards(platform, campaigns) {
       </tr>`);
     }
   }
-  $("rewards-" + platform).innerHTML = `<table>
+  setHtml("rewards-" + platform, `<table>
     <thead><tr><th>Campaign / reward</th><th>Progress</th><th>Status</th><th>Left</th></tr></thead>
-    <tbody>${rows.join("")}</tbody></table>`;
+    <tbody>${rows.join("")}</tbody></table>`);
 }
 
 function renderInventory(platform, campaigns) {
@@ -419,8 +464,8 @@ function renderInventory(platform, campaigns) {
     .flatMap((c) => c.rewards.map((r) => ({...r, campaign: c.name})));
   const holder = $("inventory-" + platform);
   if (!all.length) {
-    holder.innerHTML = `<div class="empty">No ${LABELS[platform]} rewards yet.<br>
-      Click Refresh to pull campaigns.</div>`;
+    setHtml(holder, `<div class="empty">No ${LABELS[platform]} rewards yet.<br>
+      Click Refresh to pull campaigns.</div>`);
     return;
   }
   const claimed = all.filter((r) => r.claimed).length;
@@ -441,22 +486,22 @@ function renderInventory(platform, campaigns) {
       <td class="actions">${action}</td>
     </tr>`;
   });
-  holder.innerHTML =
+  setHtml(holder,
     `<p class="muted" style="margin:0 0 12px">${all.length} rewards · ${claimed} claimed · ${ready.length} ready</p>
      <table><thead><tr><th>Reward</th><th>Progress</th><th>Status</th><th>Left</th><th></th></tr></thead>
-     <tbody>${rows.join("")}</tbody></table>`;
+     <tbody>${rows.join("")}</tbody></table>`);
 }
 
 function renderLog(decisions) {
   if (!decisions.length) {
-    $("log").innerHTML = `<div class="empty">Nothing yet.<br>
-      Decisions appear as the miners select channels and check progress.</div>`;
+    setHtml("log", `<div class="empty">Nothing yet.<br>
+      Decisions appear as the miners select channels and check progress.</div>`);
     return;
   }
-  $("log").innerHTML = `<ul class="rows">${decisions.map((d) => `<li>
+  setHtml("log", `<ul class="rows">${decisions.map((d) => `<li>
       <span class="num faint">${fmt(d.ts)}</span>
       <span class="kind">${fmt(d.kind)}</span>
-      <span class="detail">${fmt(d.detail)}</span></li>`).join("")}</ul>`;
+      <span class="detail">${fmt(d.detail)}</span></li>`).join("")}</ul>`);
 }
 
 function renderAccountsList(accounts, auth) {
@@ -469,7 +514,7 @@ function renderAccountsList(accounts, auth) {
   } else {
     box.hidden = true;
   }
-  $("accounts-list").innerHTML = accounts.map((a) => {
+  setHtml("accounts-list", accounts.map((a) => {
     const signed = a.signed_in;
     const busy = state === "waiting" && auth.platform === a.platform;
     const controls = busy
@@ -483,7 +528,7 @@ function renderAccountsList(accounts, auth) {
            <div class="${signed ? "muted" : "faint"}">${signed ? fmt(a.username) : "not signed in"}</div></div>
       <div class="account-actions">${controls}</div>
     </div>`;
-  }).join("");
+  }).join(""));
 }
 
 let settingsLoaded = false;
@@ -525,9 +570,9 @@ function renderSettings(state) {
   const miners = PLATFORMS.map((p) =>
     `<div class="settings-row"><dt>${LABELS[p]} miner</dt>
      <dd>${fmt(state.miners[p].state)}${state.miners[p].channel ? " · " + fmt(state.miners[p].channel) : ""}</dd></div>`).join("");
-  $("settings-rows").innerHTML = `
+  setHtml("settings-rows", `
     <div class="settings-row"><dt>Engine</dt><dd>${fmt(state.engine)}</dd></div>
-    ${accounts}${miners}`;
+    ${accounts}${miners}`);
 }
 
 function renderPills(state) {
@@ -541,14 +586,16 @@ function renderPills(state) {
 }
 
 function render(state) {
+  ui.campaigns = state.campaigns;
   renderWho(state.accounts);
   renderPills(state);
   $("engine").textContent = `engine ${state.engine}`;
   for (const platform of PLATFORMS) {
     const miner = state.miners[platform] || {state: "Idle", detail: "", channel: null};
-    fillPlatformSelect(platform, state.accounts, miner);
+    renderBoard(platform, state.accounts, miner);
     renderNow(platform, miner);
-    renderPlatformCampaigns(platform, state.campaigns);
+    renderWatchedChips(platform, state.campaigns);
+    renderCampaignBrowser(platform, state.campaigns);
     renderWatchedRewards(platform, state.campaigns);
     renderInventory(platform, state.campaigns);
   }
@@ -557,6 +604,21 @@ function render(state) {
   renderSettings(state);
   renderSettingsForm(state.settings);
 }
+
+for (const platform of PLATFORMS) {
+  $("search-" + platform).addEventListener("input", (event) => {
+    ui.search[platform] = event.target.value.trim().toLowerCase();
+    renderCampaignBrowser(platform, ui.campaigns);
+  });
+}
+document.addEventListener("click", (event) => {
+  const browse = event.target.closest("[data-browse]");
+  if (!browse) return;
+  const platform = browse.dataset.browse;
+  ui.browse[platform] = !ui.browse[platform];
+  browse.textContent = ui.browse[platform] ? "Hide all" : "Browse all";
+  renderCampaignBrowser(platform, ui.campaigns);
+});
 
 /* ---------------------------------------------------------------- actions */
 let noticeTimer = null;

@@ -18,7 +18,8 @@ from typing import Any
 import httpx
 
 from .. import paths
-from ..auth import load_session
+from ..auth import load_session, save_session
+from ..twitch_integrity import decode_integrity_expiry, mint_integrity_token, RENEW_MARGIN_S
 from ..models import Platform
 from ..store import Store
 
@@ -61,6 +62,14 @@ class TwitchClient:
         auth_token = cookies.get("auth-token")
         if not auth_token:
             raise TwitchError("session has no auth-token - run: drops auth twitch")
+        self._auth_token = auth_token
+        self._device_id = self.headers.get("x-device-id") or ""
+        self._client_id = self.headers.get("client-id") or DEFAULT_CLIENT_ID
+        expires = session.get("integrity_expires")
+        if not isinstance(expires, (int, float)):
+            token = self.headers.get("client-integrity") or ""
+            expires = decode_integrity_expiry(token) if token else None
+        self._integrity_expires: float | None = float(expires) if expires else None
 
         self._client = httpx.Client(
             timeout=30.0,
@@ -99,6 +108,29 @@ class TwitchClient:
             )
         return sha
 
+    def _ensure_integrity(self, force: bool = False) -> None:
+        """Keep Client-Integrity fresh. A missing/expired token is minted in plain Chrome."""
+        token = self.headers.get("client-integrity")
+        if not force and token:
+            expires = self._integrity_expires
+            if expires is None:
+                expires = decode_integrity_expiry(token)
+            if expires is None or time.time() < expires - RENEW_MARGIN_S:
+                return
+        result = mint_integrity_token(self._auth_token, self._device_id, self._client_id)
+        if not result:
+            return
+        new_token, expires_at = result
+        self.headers["client-integrity"] = new_token
+        self._integrity_expires = expires_at
+        self._client.headers["Client-Integrity"] = new_token
+        self.session.setdefault("headers", {})["client-integrity"] = new_token
+        self.session["integrity_expires"] = expires_at
+        try:
+            save_session(Platform.TWITCH, self.session)
+        except Exception:
+            pass
+
     def gql(self, calls: list[dict[str, Any]]) -> Any:
         payload = []
         for call in calls:
@@ -111,10 +143,20 @@ class TwitchClient:
                     },
                 }
             )
+        names = ",".join(call["operation"] for call in calls)
+        self._ensure_integrity()
+        try:
+            return self._post_gql(payload, names)
+        except TwitchError as exc:
+            if "IntegrityCheckFailed" not in str(exc):
+                raise
+            self._ensure_integrity(force=True)
+            return self._post_gql(payload, names)
+
+    def _post_gql(self, payload: list[dict[str, Any]], names: str) -> Any:
         started = time.time()
         response = self._client.post(GQL_URL, content=json.dumps(payload))
         ms = int((time.time() - started) * 1000)
-        names = ",".join(call["operation"] for call in calls)
         self._audit(names, response.status_code, ms)
         text = response.text
         if response.status_code != 200:

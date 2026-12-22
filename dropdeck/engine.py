@@ -147,6 +147,16 @@ class BrowserEngine:
             "--disable-features=Translate",
             "--disable-blink-features=AutomationControlled",
             "--window-size=480,360",
+            "--disable-gpu",
+            "--disable-crash-reporter",
+            "--disable-breakpad",
+            "--disable-component-update",
+            "--disable-background-networking",
+            "--disable-sync",
+            "--no-pings",
+            "--renderer-process-limit=2",
+            "--disable-site-isolation-trials",
+            "--disable-features=SitePerProcess,IsolateOrigins",
         ]
         user_agent = session.get("user_agent")
         if user_agent:

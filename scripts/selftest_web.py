@@ -121,8 +121,11 @@ def test_index_serves_the_page():
                        "save-settings"):
             assert f'data-act="{action}"' in html, action
         assert "/api/command" not in html
-        for pid in ("select-kick", "select-twitch", "mine-kick", "mine-twitch"):
+        for pid in ("board-kick", "board-twitch", "search-kick", "search-twitch",
+                    "watched-kick", "watched-twitch", "campaigns-kick", "campaigns-twitch",
+                    "mine-kick", "mine-twitch"):
             assert f'id="{pid}"' in html, pid
+        assert "<select" not in html.split("section-accounts")[0], "Mine has no dropdown"
         assert 'aria-current="page"' in html
         assert "text-wrap: balance" in html, "headings should balance"
         assert "tabular-nums" in html, "numbers should be tabular"

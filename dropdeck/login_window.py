@@ -17,6 +17,7 @@ from typing import Any
 from . import paths
 from .auth import _chrome_candidates, save_session
 from .cdp import CDP, free_port, wait_for_cdp
+from .twitch_integrity import decode_integrity_expiry
 from .models import Platform
 from .store import Store
 
@@ -234,6 +235,11 @@ def open_login_window(platform: Platform, timeout_s: int = 1800,
         "via": "login-window",
         **captured,
     }
+    token = (captured.get("headers") or {}).get("client-integrity")
+    if token:
+        expires = decode_integrity_expiry(token)
+        if expires:
+            data["integrity_expires"] = expires
     path = save_session(platform, data)
     store = Store()
     store.upsert_account(platform, None, str(path))
