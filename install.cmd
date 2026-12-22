@@ -4,8 +4,14 @@ rem Run this after cloning, from anywhere. Safe to re-run (idempotent).
 setlocal
 cd /d "%~dp0"
 
-where python >nul 2>nul
-if errorlevel 1 (
+rem The Microsoft Store alias passes "where python" but fails when executed,
+rem so actually run it. Fall back to the py launcher.
+set "PYCMD="
+python --version >nul 2>nul && set "PYCMD=python"
+if not defined PYCMD (
+  py -3 --version >nul 2>nul && set "PYCMD=py -3"
+)
+if not defined PYCMD (
   echo Python 3.11+ was not found on PATH.
   echo Install it from https://www.python.org/downloads/ and tick
   echo "Add python.exe to PATH" during the install, then run this again.
@@ -15,7 +21,7 @@ if errorlevel 1 (
 
 if not exist .venv (
   echo Creating virtual environment...
-  python -m venv .venv
+  %PYCMD% -m venv .venv
   if errorlevel 1 (
     echo Failed to create .venv
     pause
