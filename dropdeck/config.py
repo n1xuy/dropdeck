@@ -35,6 +35,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 
+def _norm(value: str) -> str:
+    """Match names however the user typed them: case, spaces, hyphens and underscores."""
+    return " ".join(str(value).replace("-", " ").replace("_", " ").lower().split())
+
+
 def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     out = dict(base)
     for key, value in override.items():
@@ -103,12 +108,12 @@ class Config:
         return [str(x) for x in (self.data.get("watchlist") or [])]
 
     def is_watched(self, campaign_name: str, slug: str | None = None) -> bool:
-        wanted = {item.strip().lower() for item in self.watchlist}
+        wanted = {_norm(item) for item in self.watchlist}
         if not wanted:
             return False
-        candidates = {campaign_name.strip().lower()}
+        candidates = {_norm(campaign_name)}
         if slug:
-            candidates.add(slug.strip().lower())
+            candidates.add(_norm(slug))
         return bool(wanted & candidates)
 
     def policy_for(self, campaign_name: str, slug: str | None = None) -> Policy:
@@ -122,12 +127,12 @@ class Config:
     @staticmethod
     def _match_policy_key(policies: dict[str, Any], campaign_name: str,
                           slug: str | None) -> str | None:
-        candidates = {campaign_name.strip().lower()}
+        candidates = {_norm(campaign_name)}
         if slug:
-            candidates.add(slug.strip().lower())
+            candidates.add(_norm(slug))
         for key in policies:
             if key == "default":
                 continue
-            if str(key).strip().lower() in candidates:
+            if _norm(key) in candidates:
                 return key
         return None

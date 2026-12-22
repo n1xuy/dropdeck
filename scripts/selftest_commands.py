@@ -95,6 +95,16 @@ def test_watch_adds_to_watchlist():
     store.close()
 
 
+def test_is_watched_ignores_spaces_hyphens_and_case():
+    _store, cfg = _fixtures()
+    cfg.data["watchlist"] = ["return of the king"]
+    assert cfg.is_watched("ROTK X KICK December", "return-of-the-king")
+    assert cfg.is_watched("return_of_the_king", None)
+    cfg.data["watchlist"] = ["RUSTMAS 2026"]
+    assert cfg.is_watched("Rustmas 2026", "rust")
+    assert not cfg.is_watched("Sunset Drop", "grand-theft-auto-vi")
+
+
 def test_reports_render_without_error():
     store, cfg = _fixtures()
     for line in ("help", "status", "accounts", "games", "log", "plan", "channels rust", "why rust"):
