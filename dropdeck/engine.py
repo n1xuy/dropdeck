@@ -102,17 +102,15 @@ class BrowserEngine:
         launch_kwargs: dict[str, Any] = {
             "user_data_dir": str(profile),
             "channel": channel,
-            # Cloudflare (Kick) challenges headless browsers; run a real window placed
-            # off-screen so it stays out of the way.
-            "headless": False,
+            # Headless ("new" headless, Chrome 112+) means no window and no taskbar
+            # entry; Kick plays fine there as long as the UA is not "HeadlessChrome".
+            "headless": True,
             "args": [
                 "--mute-audio",
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--disable-features=Translate",
                 "--disable-blink-features=AutomationControlled",
-                "--window-position=-32000,-32000",
-                "--window-size=480,360",
             ],
             "no_viewport": True,
         }
