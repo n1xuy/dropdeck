@@ -1,7 +1,7 @@
 """Loopback HTTP frontend for the dashboard: stdlib only.
 
 Handlers never touch the database or the miner. They read the service's cached snapshot and
-hand commands to the service thread through its queue.
+hand actions to the service thread through its queue.
 """
 
 from __future__ import annotations
@@ -12,12 +12,13 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+from ..actions import ACTIONS
 from ..service import Service
-from ..ui.commands import ACTIONS
 from .page import PAGE
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8787
+ACTION_TIMEOUT_S = 30.0
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -53,7 +54,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
-        if self.path not in ("/api/command", "/api/action"):
+        if self.path != "/api/action":
             self._json(404, {"ok": False, "error": "not found"})
             return
         try:
@@ -65,19 +66,11 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(payload, dict):
             self._json(400, {"ok": False, "error": "body must be a JSON object"})
             return
-
-        if self.path == "/api/command":
-            line = payload.get("line")
-            if not isinstance(line, str) or not line.strip():
-                self._json(400, {"ok": False, "error": "missing 'line'"})
-                return
-            status, output = self.service.submit(line)
-        else:
-            action = payload.get("action")
-            if action not in ACTIONS:
-                self._json(400, {"ok": False, "error": f"unknown action {action!r}"})
-                return
-            status, output = self.service.submit_action(payload)
+        action = payload.get("action")
+        if action not in ACTIONS:
+            self._json(400, {"ok": False, "error": f"unknown action {action!r}"})
+            return
+        status, output = self.service.submit_action(payload, timeout=ACTION_TIMEOUT_S)
         self._json(status, {"ok": status == 200, "output": output})
 
 

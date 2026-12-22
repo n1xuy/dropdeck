@@ -18,7 +18,7 @@ from dropdeck.config import Config
 from dropdeck.miner import Miner
 from dropdeck.models import Campaign, Channel, Platform, Reward
 from dropdeck.store import Store
-from dropdeck.ui import state
+from dropdeck import state
 
 
 class FakeEngine:
@@ -64,7 +64,8 @@ def _fixtures(now):
 def test_snapshot_shape_and_values():
     store, cfg, miner, _c, _ch = _fixtures([1000.0])
     snap = state.snapshot(store, cfg, miner)
-    assert set(snap) == {"accounts", "engine", "watchlist", "miner", "campaigns", "decisions"}
+    assert set(snap) == {"accounts", "engine", "watchlist", "miner", "campaigns",
+                        "decisions", "settings", "auth"}
     kick = next(a for a in snap["accounts"] if a["platform"] == "kick")
     assert kick["username"] == "axiomten"
     assert kick["signed_in"] is True
@@ -141,18 +142,30 @@ def test_decisions_are_newest_first():
     store.close()
 
 
-def test_render_text_flattens_a_rich_table():
-    from rich.table import Table
+def test_accounts_always_list_both_platforms():
+    store, cfg, miner, _c, _ch = _fixtures([1000.0])
+    store.conn.execute("DELETE FROM accounts")
+    store.conn.commit()
+    auth.session_path(Platform.KICK).unlink(missing_ok=True)
+    auth.session_path(Platform.TWITCH).unlink(missing_ok=True)
+    snap = state.snapshot(store, cfg, miner)
+    platforms = [a["platform"] for a in snap["accounts"]]
+    assert platforms == ["twitch", "kick"], platforms
+    assert all(a["signed_in"] is False for a in snap["accounts"])
+    assert all(a["username"] == "not signed in" for a in snap["accounts"])
+    store.close()
 
-    table = Table(title="t")
-    table.add_column("reward")
-    table.add_row("Sleigh")
-    text = state.render_text(table)
-    assert "Sleigh" in text
 
-
-def test_render_text_passes_strings_through():
-    assert "hello" in state.render_text("hello")
+def test_snapshot_exposes_settings_and_auth():
+    store, cfg, miner, _c, _ch = _fixtures([1000.0])
+    snap = state.snapshot(store, cfg, miner, auth={"platform": "twitch", "state": "waiting",
+                                                   "message": "sign in"})
+    assert snap["settings"]["engine"] == "auto"
+    assert snap["settings"]["miner"]["health_tick_s"] == 20
+    assert snap["settings"]["accounts"] == {"twitch": True, "kick": True}
+    assert snap["auth"]["state"] == "waiting"
+    assert snap["auth"]["platform"] == "twitch"
+    store.close()
 
 
 def main() -> int:

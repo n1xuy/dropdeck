@@ -1,7 +1,7 @@
-"""One thread owns the database, the miner and the command queue.
+"""One thread owns the database, the miner and the action queue.
 
 The web server runs in another thread; it may only read the cached snapshot and put
-commands on the queue. That keeps sqlite3 single-threaded and needs no locking in Store.
+actions on the queue. That keeps sqlite3 single-threaded and needs no locking in Store.
 """
 
 from __future__ import annotations
@@ -11,14 +11,15 @@ import threading
 import time
 from typing import Any, Callable
 
+from . import actions
+from . import state as ui_state
+from .auth_flow import AuthFlow
 from .config import Config
 from .miner import Miner
 from .models import Platform
 from .store import Store
-from .ui import state as ui_state
-from .ui.commands import ACTIONS, run_action, run_command
 
-COMMANDS_PER_TICK = 10
+ACTIONS_PER_TICK = 10
 BUSY_MESSAGE = "service busy - the miner is in the middle of a tick"
 
 
@@ -29,20 +30,23 @@ class Service:
         cfg: Config,
         miner: Miner,
         refresh: Callable[[], None] | None = None,
-        tick_s: float = 20.0,
-        refresh_s: float = 120.0,
+        tick_s: float | None = None,
+        refresh_s: float | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.store = store
         self.cfg = cfg
         self.miner = miner
         self.refresh = refresh
-        self.tick_s = max(0.01, float(tick_s))
-        self.refresh_s = max(0.01, float(refresh_s))
+        # Fixed intervals (tests / callers) win; otherwise read config on every step so
+        # Settings changes apply live.
+        self._fixed_tick = tick_s
+        self._fixed_refresh = refresh_s
         self.clock = clock
         self.last_error = ""
+        self.auth = AuthFlow()
 
-        self._queue: queue.Queue[tuple[Any, queue.Queue]] = queue.Queue()
+        self._queue: queue.Queue[tuple[Callable[[], object], queue.Queue]] = queue.Queue()
         self._lock = threading.Lock()
         self._snapshot: dict[str, Any] = {}
         self._running = False
@@ -63,65 +67,84 @@ class Service:
         with self._lock:
             return dict(self._snapshot)
 
-    def submit(self, line: str, timeout: float = 10.0) -> tuple[int, str]:
-        """Hand a terminal command to the service thread and wait for its text answer."""
-        return self._submit(lambda: run_command(self.store, self.cfg, line)[1], timeout)
-
-    def submit_action(self, payload: dict[str, Any], timeout: float = 10.0) -> tuple[int, str]:
+    def submit_action(self, payload: dict[str, Any], timeout: float = 30.0) -> tuple[int, str]:
         """Hand a structured action (the web buttons) to the service thread."""
-        return self._submit(lambda: run_action(self.store, self.cfg, payload), timeout)
-
-    def _submit(self, job: Callable[[], object], timeout: float) -> tuple[int, str]:
         reply: queue.Queue = queue.Queue(maxsize=1)
-        self._queue.put((job, reply))
+        self._queue.put((
+            lambda: actions.run_action(self.store, self.cfg, payload, auth=self.auth),
+            reply,
+        ))
         try:
             return reply.get(timeout=timeout)
         except queue.Empty:
             return 503, BUSY_MESSAGE
+
+    # ------------------------------------------------------------------ intervals
+
+    def _tick_interval(self) -> float:
+        if self._fixed_tick is not None:
+            return max(0.01, float(self._fixed_tick))
+        try:
+            return max(0.01, float(self.cfg.miner.get("health_tick_s", 20)))
+        except (TypeError, ValueError):
+            return 20.0
+
+    def _refresh_interval(self) -> float:
+        if self._fixed_refresh is not None:
+            return max(0.01, float(self._fixed_refresh))
+        try:
+            return max(0.01, float(self.cfg.miner.get("progress_verify_s", 120)))
+        except (TypeError, ValueError):
+            return 120.0
 
     # ------------------------------------------------------------------ service side
 
     def tick(self) -> None:
         self._running = True
         self._last_tick = self.clock()
-        self._drain_commands()
+        self._drain_actions()
+        if self.auth.take_saved():
+            self._last_refresh = float("-inf")
         self._maybe_refresh()
         self._tick_miner()
         self.refresh_snapshot()
 
     def step(self) -> None:
-        """Cheap loop entry for `drops serve`: answer commands and rebuild the snapshot
-        every call (so the live clock ticks in seconds), but only tick the miner and pull
-        the platforms on their own intervals."""
+        """Loop entry for the dashboard: every call answers actions and rebuilds the snapshot
+        (so the live clock ticks in seconds), while the miner tick and platform refresh run
+        on their own intervals."""
         self._running = True
-        self._drain_commands()
+        self._drain_actions()
+        if self.auth.take_saved():
+            self._last_refresh = float("-inf")
+            self._maybe_refresh()
         now = self.clock()
-        if now - self._last_tick >= self.tick_s:
+        if now - self._last_tick >= self._tick_interval():
             self._last_tick = now
             self._maybe_refresh()
             self._tick_miner()
         self.refresh_snapshot()
 
     def refresh_snapshot(self) -> None:
-        snap = ui_state.snapshot(self.store, self.cfg, self.miner)
+        snap = ui_state.snapshot(self.store, self.cfg, self.miner, auth=self.auth.status())
         with self._lock:
             self._snapshot = snap
 
-    def _drain_commands(self) -> None:
-        for _ in range(COMMANDS_PER_TICK):
+    def _drain_actions(self) -> None:
+        for _ in range(ACTIONS_PER_TICK):
             try:
                 job, reply = self._queue.get_nowait()
             except queue.Empty:
                 return
             try:
-                reply.put((200, ui_state.render_text(job())))
-            except Exception as exc:  # noqa: BLE001 - never kill the loop for one command
-                reply.put((500, f"command failed: {type(exc).__name__}: {exc}"))
+                reply.put((200, str(job() or "")))
+            except Exception as exc:  # noqa: BLE001 - never kill the loop for one action
+                reply.put((500, f"action failed: {exc}"))
 
     def _maybe_refresh(self) -> None:
         if self.refresh is None:
             return
-        if self.clock() - self._last_refresh < self.refresh_s:
+        if self.clock() - self._last_refresh < self._refresh_interval():
             return
         self._last_refresh = self.clock()
         try:

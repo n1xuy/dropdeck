@@ -315,3 +315,13 @@ def default_policy(cfg: Config, campaign: Campaign) -> Policy:
 
 def now_iso() -> str:
     return utcnow().isoformat()
+
+
+def stop_mining_if_needed(miner: Miner) -> None:
+    """Close an open watch session (and its browser) when the UI exits, however it exits."""
+    if miner.status.state is not State.WATCHING:
+        return
+    try:
+        miner.stop_watching("interrupted")
+    except Exception:
+        pass

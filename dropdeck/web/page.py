@@ -129,6 +129,25 @@ PAGE = """<!doctype html>
   .settings-row dt { color: var(--muted); }
   .settings-row dd { margin: 0; text-align: right; }
   .wl { display: flex; flex-wrap: wrap; gap: 8px; }
+  .account-row { display: flex; justify-content: space-between; align-items: center; gap: 16px;
+                 padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .account-row:last-child { border-bottom: 0; }
+  .account-name { font-weight: 600; }
+  .account-actions { display: flex; gap: 8px; align-items: center; }
+  .auth-status { padding: 10px 12px; border-radius: 6px; margin-bottom: 14px; font-size: 13px; }
+  .auth-status.waiting { background: #2a2415; color: var(--warn); }
+  .auth-status.saved { background: #16281d; color: var(--accent); }
+  .auth-status.error { background: #2a1618; color: var(--danger); }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 24px; margin-bottom: 14px; }
+  .form-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .form-row label { color: var(--muted); }
+  .form-row input[type="number"], .form-row select {
+    width: 110px; background: var(--panel-2); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 5px 8px; font: inherit;
+  }
+  .form-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); }
+  .form-row select { width: 130px; }
+  @media (max-width: 820px) { .form-grid { grid-template-columns: 1fr; } }
 
   @media (max-width: 820px) {
     .shell { grid-template-columns: 1fr; }
@@ -146,6 +165,7 @@ PAGE = """<!doctype html>
     <nav aria-label="Sections">
       <button type="button" data-go="mine" aria-current="page"><span class="dot"></span>Mine</button>
       <button type="button" data-go="inventory"><span class="dot"></span>Inventory</button>
+      <button type="button" data-go="accounts"><span class="dot"></span>Accounts</button>
       <button type="button" data-go="log"><span class="dot"></span>Log</button>
       <button type="button" data-go="settings"><span class="dot"></span>Settings</button>
     </nav>
@@ -185,6 +205,15 @@ PAGE = """<!doctype html>
       <div class="card"><div id="inventory"></div></div>
     </section>
 
+    <section id="section-accounts" hidden>
+      <h1>Accounts</h1>
+      <p class="lede">Sign in to Twitch and Kick so DropDeck can mine their drops. Sign-in opens a normal Chrome window; finish there and leave it open until the session is saved.</p>
+      <div class="card">
+        <div id="auth-status" class="auth-status" hidden></div>
+        <div id="accounts-list"></div>
+      </div>
+    </section>
+
     <section id="section-log" hidden>
       <h1>Log</h1>
       <p class="lede">What the miner decided and why, newest first.</p>
@@ -197,6 +226,37 @@ PAGE = """<!doctype html>
       <div class="card">
         <h2>Watchlist</h2>
         <div class="wl" id="watchlist"></div>
+      </div>
+      <div class="card">
+        <h2>Mining</h2>
+        <form id="settings-form" onsubmit="return false">
+        <div class="form-grid">
+          <div class="form-row"><label for="set-engine">Engine</label>
+            <select id="set-engine" data-setting="engine">
+              <option value="auto">auto</option>
+              <option value="browser">browser</option>
+            </select></div>
+          <div class="form-row"><label for="set-health_tick_s">Miner tick (s)</label>
+            <input type="number" id="set-health_tick_s" data-setting="miner.health_tick_s" min="5" max="600"></div>
+          <div class="form-row"><label for="set-progress_verify_s">Refresh interval (s)</label>
+            <input type="number" id="set-progress_verify_s" data-setting="miner.progress_verify_s" min="30" max="3600"></div>
+          <div class="form-row"><label for="set-stall_minutes">Stall minutes</label>
+            <input type="number" id="set-stall_minutes" data-setting="miner.stall_minutes" min="1" max="120"></div>
+          <div class="form-row"><label for="set-warmup_s">Warm-up (s)</label>
+            <input type="number" id="set-warmup_s" data-setting="miner.warmup_s" min="0" max="600"></div>
+          <div class="form-row"><label for="set-restart_attempts">Restart attempts</label>
+            <input type="number" id="set-restart_attempts" data-setting="miner.restart_attempts" min="0" max="5"></div>
+          <div class="form-row"><label for="set-challenge_backoff_s">Bot-check backoff (s)</label>
+            <input type="number" id="set-challenge_backoff_s" data-setting="miner.challenge_backoff_s" min="10" max="3600"></div>
+          <div class="form-row"><label for="set-unhealthy_ticks">Unhealthy ticks before action</label>
+            <input type="number" id="set-unhealthy_ticks" data-setting="miner.unhealthy_ticks" min="1" max="10"></div>
+          <div class="form-row"><label for="set-twitch-enabled">Twitch enabled</label>
+            <input type="checkbox" id="set-twitch-enabled" data-setting="accounts.twitch.enabled"></div>
+          <div class="form-row"><label for="set-kick-enabled">Kick enabled</label>
+            <input type="checkbox" id="set-kick-enabled" data-setting="accounts.kick.enabled"></div>
+        </div>
+        <button type="button" class="btn primary" data-act="save-settings" data-act-label="Saving">Save settings</button>
+        </form>
       </div>
       <div class="card">
         <h2>Runtime</h2>
@@ -212,7 +272,7 @@ const fmt = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"
 
 /* ------------------------------------------------------------- navigation */
 function show(section) {
-  const known = ["mine", "inventory", "log", "settings"];
+  const known = ["mine", "inventory", "accounts", "log", "settings"];
   if (!known.includes(section)) section = "mine";
   for (const el of document.querySelectorAll("section[id^=section-]")) {
     el.hidden = el.id !== "section-" + section;
@@ -351,6 +411,58 @@ function renderLog(decisions) {
       <span class="detail">${fmt(d.detail)}</span></li>`).join("")}</ul>`;
 }
 
+function renderAccountsList(accounts, auth) {
+  const box = $("auth-status");
+  const state = auth && auth.state;
+  if (state === "waiting" || state === "saved" || state === "error") {
+    box.hidden = false;
+    box.className = "auth-status " + state;
+    box.textContent = auth.message || state;
+  } else {
+    box.hidden = true;
+  }
+  $("accounts-list").innerHTML = accounts.map((a) => {
+    const signed = a.signed_in;
+    const busy = state === "waiting" && auth.platform === a.platform;
+    const controls = busy
+      ? '<span class="chip ready">waiting for browser…</span>'
+      : `<button type="button" class="btn primary" data-act="sign_in" data-platform="${fmt(a.platform)}"
+           data-act-label="Opening">${signed ? "Re-sign in" : "Sign in"}</button>` +
+        (signed ? ` <button type="button" class="btn danger" data-act="sign_out"
+           data-platform="${fmt(a.platform)}" data-act-label="Signing out">Sign out</button>` : "");
+    return `<div class="account-row">
+      <div><div class="account-name">${fmt(a.label)}</div>
+           <div class="${signed ? "muted" : "faint"}">${signed ? fmt(a.username) : "not signed in"}</div></div>
+      <div class="account-actions">${controls}</div>
+    </div>`;
+  }).join("");
+}
+
+let settingsLoaded = false;
+function renderSettingsForm(settings) {
+  if (settingsLoaded || !settings) return;
+  $("set-engine").value = settings.engine;
+  $("set-twitch-enabled").checked = !!settings.accounts.twitch;
+  $("set-kick-enabled").checked = !!settings.accounts.kick;
+  for (const [key, value] of Object.entries(settings.miner)) {
+    const input = document.getElementById("set-" + key);
+    if (input) input.value = value;
+  }
+  settingsLoaded = true;
+}
+
+function collectSettings() {
+  const values = {
+    engine: $("set-engine").value,
+    "accounts.twitch.enabled": $("set-twitch-enabled").checked,
+    "accounts.kick.enabled": $("set-kick-enabled").checked,
+  };
+  for (const input of document.querySelectorAll("#settings-form input[type=number]")) {
+    values[input.dataset.setting] = Number(input.value);
+  }
+  return values;
+}
+
 function renderSettings(state) {
   $("watchlist").innerHTML = state.watchlist.length
     ? state.watchlist.map((w) => `<span class="chip watch">${fmt(w)}
@@ -384,7 +496,9 @@ function render(state) {
   renderMineTable(state.campaigns);
   renderInventory(state.campaigns);
   renderLog(state.decisions);
+  renderAccountsList(state.accounts, state.auth);
   renderSettings(state);
+  renderSettingsForm(state.settings);
 }
 
 /* ---------------------------------------------------------------- actions */
@@ -419,10 +533,15 @@ async function act(payload, button) {
 document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-act]");
   if (!button) return;
+  if (button.dataset.act === "save-settings") {
+    act({action: "settings", values: collectSettings()}, button);
+    return;
+  }
   const payload = {action: button.dataset.act};
   if (button.dataset.name) payload.name = button.dataset.name;
   if (button.dataset.campaign) payload.campaign = button.dataset.campaign;
   if (button.dataset.reward) payload.reward_id = button.dataset.reward;
+  if (button.dataset.platform) payload.platform = button.dataset.platform;
   act(payload, button);
 });
 

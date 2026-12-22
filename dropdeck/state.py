@@ -8,28 +8,30 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..accounts import account_rows, session_present
-from ..config import Config
-from ..miner import Miner
-from ..models import Campaign, Platform
-from ..store import Store
+from .accounts import session_present
+from .config import Config, MINER_SETTING_KEYS
+from .miner import Miner
+from .models import Campaign, Platform
+from .store import Store
 from .format import format_duration, format_span
 
 DECISION_LIMIT = 20
 
 
 def _accounts(store: Store, cfg: Config, signed_in: dict[str, bool]) -> list[dict[str, Any]]:
+    """Always list both platforms so an unsigned one still has a Sign in button."""
+    stored = {row["platform"]: row["display_name"] for row in store.accounts()}
     out: list[dict[str, Any]] = []
-    for label, name in account_rows(store):
-        platform = label.lower()
-        username = "not signed in" if name in ("?", "None", "") else name
+    for platform in Platform:
+        name = stored.get(platform.value)
+        username = "not signed in" if name in (None, "", "?", "None") else name
         out.append(
             {
-                "platform": platform,
-                "label": label,
+                "platform": platform.value,
+                "label": platform.label,
                 "username": username,
-                "signed_in": bool(signed_in.get(platform)),
-                "enabled": cfg.platform_enabled(platform),
+                "signed_in": bool(signed_in.get(platform.value)),
+                "enabled": cfg.platform_enabled(platform.value),
             }
         )
     return out
@@ -88,7 +90,19 @@ def _decisions(store: Store) -> list[dict[str, Any]]:
     ]
 
 
-def snapshot(store: Store, cfg: Config, miner: Miner) -> dict[str, Any]:
+def _settings(cfg: Config) -> dict[str, Any]:
+    return {
+        "engine": cfg.engine,
+        "accounts": {
+            "twitch": cfg.platform_enabled("twitch"),
+            "kick": cfg.platform_enabled("kick"),
+        },
+        "miner": {key: cfg.miner.get(key) for key in MINER_SETTING_KEYS},
+    }
+
+
+def snapshot(store: Store, cfg: Config, miner: Miner,
+             auth: dict[str, Any] | None = None) -> dict[str, Any]:
     signed_in = {platform.value: session_present(platform) for platform in Platform}
     return {
         "accounts": _accounts(store, cfg, signed_in),
@@ -97,18 +111,6 @@ def snapshot(store: Store, cfg: Config, miner: Miner) -> dict[str, Any]:
         "miner": _miner_section(miner),
         "campaigns": [_campaign(campaign, cfg) for campaign in store.campaigns()],
         "decisions": _decisions(store),
+        "settings": _settings(cfg),
+        "auth": auth or {"platform": None, "state": "idle", "message": ""},
     }
-
-
-def render_text(output: object, width: int = 100) -> str:
-    """Flatten a Rich renderable (what commands return) to plain text for the web page."""
-    if output is None:
-        return ""
-    if isinstance(output, str):
-        return output
-    from rich.console import Console
-
-    console = Console(width=width, force_terminal=False, no_color=True)
-    with console.capture() as capture:
-        console.print(output)
-    return capture.get()

@@ -62,17 +62,22 @@ def _service(**kwargs):
     return Service(store, cfg, miner, **defaults), store
 
 
-def test_tick_answers_a_submitted_command():
+def test_tick_answers_a_submitted_action():
     svc, store = _service()
     result: dict = {}
-    thread = threading.Thread(target=lambda: result.update(r=svc.submit("help", timeout=5)))
+    thread = threading.Thread(
+        target=lambda: result.update(
+            r=svc.submit_action({"action": "watch", "name": "Sunset Drop"}, timeout=5)
+        )
+    )
     thread.start()
     time.sleep(0.05)
     svc.tick()
     thread.join(5)
     status, text = result["r"]
     assert status == 200, (status, text)
-    assert "watch <name>" in text, text
+    assert "Sunset Drop" in text, text
+    assert "Sunset Drop" in svc.snapshot()["watchlist"]
     store.close()
 
 
@@ -87,7 +92,7 @@ def test_tick_updates_the_snapshot():
 
 def test_submit_times_out_with_503_when_nothing_ticks():
     svc, store = _service()
-    status, text = svc.submit("help", timeout=0.1)
+    status, text = svc.submit_action({"action": "refresh"}, timeout=0.1)
     assert status == 503, status
     assert "busy" in text.lower(), text
     store.close()
@@ -159,6 +164,30 @@ def test_step_ticks_the_clock_without_ticking_the_miner():
     svc.step()                       # cheap step: snapshot only
     assert svc.snapshot()["miner"]["elapsed_seconds"] == 4
     assert svc.snapshot()["miner"]["total_text"].count(":") == 1
+    store.close()
+
+
+def test_step_uses_config_intervals_when_not_fixed():
+    store, cfg, _miner = _fixtures()
+    cfg.data["miner"]["health_tick_s"] = 5
+    cfg.data["miner"]["progress_verify_s"] = 30
+    svc = Service(store, cfg, Miner(store, cfg, engine_factory=lambda mode: FakeEngine()),
+                  clock=lambda: 1000.0)
+    assert svc._tick_interval() == 5
+    assert svc._refresh_interval() == 30
+    cfg.data["miner"]["health_tick_s"] = 12
+    assert svc._tick_interval() == 12, "settings change applies without restart"
+    store.close()
+
+
+def test_a_saved_sign_in_forces_a_refresh():
+    calls = []
+    svc, store = _service(refresh=lambda: calls.append(1), refresh_s=3600)
+    svc.tick()
+    assert len(calls) == 1
+    svc.auth._saved = "twitch"        # pretend the login thread saved a session
+    svc.step()
+    assert len(calls) == 2, "a saved sign-in must trigger a refresh on the service thread"
     store.close()
 
 

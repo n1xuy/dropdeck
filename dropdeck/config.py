@@ -37,6 +37,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 
+MINER_SETTING_KEYS = (
+    "health_tick_s", "progress_verify_s", "stall_minutes", "warmup_s",
+    "restart_attempts", "challenge_backoff_s", "unhealthy_ticks",
+)
+
+
 def _norm(value: str) -> str:
     """Match names however the user typed them: case, spaces, hyphens and underscores."""
     return " ".join(str(value).replace("-", " ").replace("_", " ").lower().split())

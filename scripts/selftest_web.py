@@ -113,12 +113,14 @@ def test_index_serves_the_page():
         assert "/api/state" in html
         assert "/api/action" in html
         assert 'id="prompt"' not in html, "the command prompt is gone; the UI is click-driven"
-        assert "<input" not in html, "no free-text command bar"
-        for section in ("mine", "inventory", "log", "settings"):
+        assert "<textarea" not in html, "no command bar"
+        for section in ("mine", "inventory", "accounts", "log", "settings"):
             assert f'data-go="{section}"' in html, section
             assert f'id="section-{section}"' in html, section
-        for action in ("refresh", "watch", "unwatch", "claim"):
+        for action in ("refresh", "watch", "unwatch", "claim", "sign_in", "sign_out",
+                       "save-settings"):
             assert f'data-act="{action}"' in html, action
+        assert "/api/command" not in html
         assert 'aria-current="page"' in html
         assert "text-wrap: balance" in html, "headings should balance"
         assert "tabular-nums" in html, "numbers should be tabular"
@@ -128,25 +130,12 @@ def test_index_serves_the_page():
         store.close()
 
 
-def test_command_round_trips_through_the_service():
+def test_command_endpoint_is_gone():
     service, store = _fixtures()
     server, _thread, base = _start(service)
-    result: dict = {}
-
-    def post():
-        result["r"] = _post(base + "/api/command", json.dumps({"line": "help"}).encode())
-
-    thread = threading.Thread(target=post)
-    thread.start()
-    time.sleep(0.1)
-    service.tick()          # the service thread answers queued commands
-    thread.join(5)
     try:
-        status, body = result["r"]
-        assert status == 200, (status, body)
-        payload = json.loads(body)
-        assert payload["ok"] is True
-        assert "watch <name>" in payload["output"]
+        status, _body = _post(base + "/api/command", json.dumps({"line": "help"}).encode())
+        assert status == 404, status
     finally:
         server.shutdown()
         store.close()
@@ -156,18 +145,18 @@ def test_bad_json_is_a_400():
     service, store = _fixtures()
     server, _thread, base = _start(service)
     try:
-        status, _body = _post(base + "/api/command", b"{not json")
+        status, _body = _post(base + "/api/action", b"{not json")
         assert status == 400, status
     finally:
         server.shutdown()
         store.close()
 
 
-def test_missing_line_is_a_400():
+def test_missing_action_is_a_400():
     service, store = _fixtures()
     server, _thread, base = _start(service)
     try:
-        status, _body = _post(base + "/api/command", json.dumps({}).encode())
+        status, _body = _post(base + "/api/action", json.dumps({}).encode())
         assert status == 400, status
     finally:
         server.shutdown()
@@ -254,14 +243,38 @@ def test_port_in_use_reports_the_port():
         store.close()
 
 
-def test_serve_parser_has_defaults():
+def test_launcher_parser_has_defaults():
     from dropdeck.cli import build_parser
 
-    args = build_parser().parse_args(["serve"])
+    args = build_parser().parse_args([])
     assert args.port == 8787, args.port
     assert args.host == "127.0.0.1", args.host
     assert args.no_browser is False
-    assert callable(args.func)
+
+
+def test_action_endpoint_saves_settings():
+    service, store = _fixtures()
+    service.tick()
+    server, _thread, base = _start(service)
+    result: dict = {}
+    payload = {"action": "settings", "values": {"miner.stall_minutes": 15}}
+
+    def post():
+        result["r"] = _post(base + "/api/action", json.dumps(payload).encode())
+
+    try:
+        thread = threading.Thread(target=post)
+        thread.start()
+        time.sleep(0.1)
+        service.tick()
+        thread.join(5)
+        status, body = result["r"]
+        assert status == 200, (status, body)
+        assert json.loads(body)["ok"] is True
+        assert service.snapshot()["settings"]["miner"]["stall_minutes"] == 15
+    finally:
+        server.shutdown()
+        store.close()
 
 
 def main() -> int:

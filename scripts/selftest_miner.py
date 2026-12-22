@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from dropdeck.config import Config, DEFAULT_CONFIG
-from dropdeck.miner import Miner, State
+from dropdeck.miner import Miner, State, stop_mining_if_needed
 from dropdeck.models import Campaign, Channel, Platform, Reward
 from dropdeck.store import Store
 
@@ -190,6 +190,19 @@ def main() -> int:
     print(f"\nprofiles: {first.name} / {second.name}")
     assert first != second, "every engine needs its own Chrome profile"
     assert "kick" in first.name
+
+    # stop_mining_if_needed closes an open session when the UI exits
+    now[0] += 5000
+    store.conn.execute("DELETE FROM cooldowns")
+    store.conn.commit()
+    if miner.status.state is not State.WATCHING:
+        miner.tick()
+    assert miner.status.state is State.WATCHING
+    open_before = store.conn.execute("SELECT COUNT(*) n FROM sessions WHERE ended_at IS NULL").fetchone()["n"]
+    stop_mining_if_needed(miner)
+    assert miner.status.state is State.IDLE
+    open_after = store.conn.execute("SELECT COUNT(*) n FROM sessions WHERE ended_at IS NULL").fetchone()["n"]
+    assert open_after == open_before - 1, "the watch session must be closed"
 
     store.close()
     print("\nALL MINER TESTS PASSED")

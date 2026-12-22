@@ -17,8 +17,7 @@ from dropdeck.config import Config
 from dropdeck.miner import Miner, State
 from dropdeck.models import Campaign, Channel, Platform, Reward
 from dropdeck.store import Store
-from dropdeck.ui import format as ui_format
-from dropdeck.ui import tui
+from dropdeck import format as ui_format
 
 
 class FakeEngine:
@@ -95,7 +94,6 @@ def test_watching_since_resets_on_new_session():
 def test_format_module_is_the_shared_implementation():
     assert ui_format.format_duration(581) == "9:41"
     assert ui_format.format_duration(-5) == "0:00"
-    assert tui.format_duration is ui_format.format_duration
 
 
 def test_format_span_shows_seconds_and_days():
@@ -107,10 +105,10 @@ def test_format_span_shows_seconds_and_days():
 
 
 def test_format_duration():
-    assert tui.format_duration(0) == "0:00"
-    assert tui.format_duration(7) == "0:07"
-    assert tui.format_duration(581) == "9:41"
-    assert tui.format_duration(3723) == "1:02:03"
+    assert ui_format.format_duration(0) == "0:00"
+    assert ui_format.format_duration(7) == "0:07"
+    assert ui_format.format_duration(581) == "9:41"
+    assert ui_format.format_duration(3723) == "1:02:03"
 
 
 def main() -> int:
