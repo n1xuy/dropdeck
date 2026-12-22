@@ -255,8 +255,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     try:
         while True:
-            service.tick()
-            time.sleep(service.tick_s)
+            service.step()          # 1 s: answers commands + refreshes the live clock
+            time.sleep(1.0)
     except KeyboardInterrupt:
         console.print("[yellow]stopping[/yellow]")
     finally:

@@ -14,7 +14,7 @@ from .. import claim as claim_mod
 from .. import select as select_mod
 from ..accounts import account_rows
 from ..config import Config
-from ..models import Campaign
+from ..models import Campaign, Platform
 from ..store import Store, counts
 
 HELP_TEXT = """\
@@ -27,6 +27,7 @@ log [n]             decision audit trail (default 20)
 watch <name>        add a campaign or game to the watchlist
 unwatch <name>      remove it from the watchlist
 accounts            signed-in username per platform
+claim [name]        claim ready rewards under policy (asks are approved here)
 refresh             pull campaigns + channels from the platforms
 help                this list
 quit                stop mining and leave"""
@@ -303,7 +304,12 @@ def _verb_help(store: Store, cfg: Config, arg: str):
     return HELP_TEXT
 
 
+def _clean_arg(arg: str) -> str:
+    return arg.strip().strip('"').strip("'").strip()
+
+
 def _verb_watch(store: Store, cfg: Config, arg: str):
+    arg = _clean_arg(arg)
     if not arg:
         return "usage: watch <campaign or game>"
     watchlist = cfg.watchlist
@@ -315,6 +321,7 @@ def _verb_watch(store: Store, cfg: Config, arg: str):
 
 
 def _verb_unwatch(store: Store, cfg: Config, arg: str):
+    arg = _clean_arg(arg)
     if not arg:
         return "usage: unwatch <campaign or game>"
     watchlist = cfg.watchlist
@@ -323,6 +330,39 @@ def _verb_unwatch(store: Store, cfg: Config, arg: str):
     cfg.data["watchlist"] = [w for w in watchlist if w.lower() != arg.lower()]
     cfg.save()
     return f"watchlist: {', '.join(cfg.watchlist) or '(empty)'}"
+
+
+def _claim_clients(store: Store) -> dict:
+    from ..auth import load_session
+    from ..clients import KickClient, TwitchClient
+
+    clients: dict = {}
+    for platform, cls in ((Platform.TWITCH, TwitchClient), (Platform.KICK, KickClient)):
+        if not load_session(platform):
+            continue
+        try:
+            clients[platform] = cls(store=store)
+        except Exception:
+            continue
+    return clients
+
+
+def _verb_claim(store: Store, cfg: Config, arg: str):
+    """arg is '<campaign query>' or '<campaign query>::<reward_id>'."""
+    campaign, _, reward_id = arg.partition("::")
+    results = claim_mod.execute(
+        store, cfg, _claim_clients(store),
+        only_campaign=campaign.strip() or None,
+        only_reward=reward_id.strip() or None,
+        approve_ask=True,
+    )
+    if not results:
+        return "nothing to claim"
+    return "\n".join(
+        f"{result['outcome']}: {result['action'].campaign_name} / "
+        f"{result['action'].reward_name} - {result['detail']}"
+        for result in results
+    )
 
 
 def _verb_refresh(store: Store, cfg: Config, arg: str):
@@ -345,6 +385,7 @@ VERBS = {
     "watch": _verb_watch,
     "unwatch": _verb_unwatch,
     "refresh": _verb_refresh,
+    "claim": _verb_claim,
     "help": _verb_help,
     "?": _verb_help,
 }
@@ -372,3 +413,22 @@ def run_command(store: Store, cfg: Config, line: str):
     if handler is None:
         return True, f"unknown command {verb!r} - type help"
     return True, handler(store, cfg, argv[0] if argv else "")
+
+
+ACTIONS = {"watch", "unwatch", "refresh", "claim"}
+
+
+def run_action(store: Store, cfg: Config, payload: dict):
+    """Structured action for the web buttons; mirrors the terminal verbs."""
+    action = str(payload.get("action") or "")
+    if action not in ACTIONS:
+        raise ValueError(f"unknown action {action!r}")
+    if action == "watch":
+        return _verb_watch(store, cfg, str(payload.get("name") or ""))
+    if action == "unwatch":
+        return _verb_unwatch(store, cfg, str(payload.get("name") or ""))
+    if action == "refresh":
+        return _verb_refresh(store, cfg, "")
+    campaign = str(payload.get("campaign") or "")
+    reward_id = str(payload.get("reward_id") or "")
+    return _verb_claim(store, cfg, f"{campaign}::{reward_id}" if reward_id else campaign)

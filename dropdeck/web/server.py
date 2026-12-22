@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from ..service import Service
+from ..ui.commands import ACTIONS
 from .page import PAGE
 
 DEFAULT_HOST = "127.0.0.1"
@@ -52,7 +53,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
-        if self.path != "/api/command":
+        if self.path not in ("/api/command", "/api/action"):
             self._json(404, {"ok": False, "error": "not found"})
             return
         try:
@@ -61,12 +62,22 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError):
             self._json(400, {"ok": False, "error": "body must be JSON"})
             return
-        line = payload.get("line") if isinstance(payload, dict) else None
-        if not isinstance(line, str) or not line.strip():
-            self._json(400, {"ok": False, "error": "missing 'line'"})
+        if not isinstance(payload, dict):
+            self._json(400, {"ok": False, "error": "body must be a JSON object"})
             return
 
-        status, output = self.service.submit(line)
+        if self.path == "/api/command":
+            line = payload.get("line")
+            if not isinstance(line, str) or not line.strip():
+                self._json(400, {"ok": False, "error": "missing 'line'"})
+                return
+            status, output = self.service.submit(line)
+        else:
+            action = payload.get("action")
+            if action not in ACTIONS:
+                self._json(400, {"ok": False, "error": f"unknown action {action!r}"})
+                return
+            status, output = self.service.submit_action(payload)
         self._json(status, {"ok": status == 200, "output": output})
 
 

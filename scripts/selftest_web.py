@@ -110,11 +110,15 @@ def test_index_serves_the_page():
         status, html = _get(base + "/")
         assert status == 200
         assert html.lstrip().lower().startswith("<!doctype html>"), html[:40]
-        assert 'id="prompt"' in html
         assert "/api/state" in html
+        assert "/api/action" in html
+        assert 'id="prompt"' not in html, "the command prompt is gone; the UI is click-driven"
+        assert "<input" not in html, "no free-text command bar"
         for section in ("mine", "inventory", "log", "settings"):
             assert f'data-go="{section}"' in html, section
             assert f'id="section-{section}"' in html, section
+        for action in ("refresh", "watch", "unwatch", "claim"):
+            assert f'data-act="{action}"' in html, action
         assert 'aria-current="page"' in html
         assert "text-wrap: balance" in html, "headings should balance"
         assert "tabular-nums" in html, "numbers should be tabular"
@@ -186,6 +190,49 @@ def test_server_binds_loopback_only():
     server, _thread, _base = _start(service)
     try:
         assert server.server_address[0] == "127.0.0.1", server.server_address
+    finally:
+        server.shutdown()
+        store.close()
+
+
+def test_action_endpoint_watches_and_unwatches():
+    service, store = _fixtures()
+    service.tick()
+    server, _thread, base = _start(service)
+    result: dict = {}
+
+    def post(payload):
+        result["r"] = _post(base + "/api/action", json.dumps(payload).encode())
+
+    try:
+        thread = threading.Thread(target=post, args=({"action": "watch", "name": "Sunset Drop"},))
+        thread.start()
+        time.sleep(0.1)
+        service.tick()
+        thread.join(5)
+        status, body = result["r"]
+        assert status == 200, (status, body)
+        assert "Sunset Drop" in service.snapshot()["watchlist"]
+
+        thread = threading.Thread(target=post, args=({"action": "unwatch", "name": "Sunset Drop"},))
+        thread.start()
+        time.sleep(0.1)
+        service.tick()
+        thread.join(5)
+        status, _body = result["r"]
+        assert status == 200, status
+        assert "Sunset Drop" not in service.snapshot()["watchlist"]
+    finally:
+        server.shutdown()
+        store.close()
+
+
+def test_action_endpoint_rejects_unknown_actions():
+    service, store = _fixtures()
+    server, _thread, base = _start(service)
+    try:
+        status, body = _post(base + "/api/action", json.dumps({"action": "shutdown"}).encode())
+        assert status == 400, (status, body)
     finally:
         server.shutdown()
         store.close()

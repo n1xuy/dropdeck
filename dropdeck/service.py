@@ -16,7 +16,7 @@ from .miner import Miner
 from .models import Platform
 from .store import Store
 from .ui import state as ui_state
-from .ui.commands import run_command
+from .ui.commands import ACTIONS, run_action, run_command
 
 COMMANDS_PER_TICK = 10
 BUSY_MESSAGE = "service busy - the miner is in the middle of a tick"
@@ -42,11 +42,12 @@ class Service:
         self.clock = clock
         self.last_error = ""
 
-        self._queue: queue.Queue[tuple[str, queue.Queue]] = queue.Queue()
+        self._queue: queue.Queue[tuple[Any, queue.Queue]] = queue.Queue()
         self._lock = threading.Lock()
         self._snapshot: dict[str, Any] = {}
         self._running = False
         self._last_refresh = float("-inf")  # refresh on the first tick, so the page is never empty
+        self._last_tick = float("-inf")
         self.refresh_snapshot()
 
     # ------------------------------------------------------------------ http side
@@ -63,9 +64,16 @@ class Service:
             return dict(self._snapshot)
 
     def submit(self, line: str, timeout: float = 10.0) -> tuple[int, str]:
-        """Hand a command to the service thread and wait for its text answer."""
+        """Hand a terminal command to the service thread and wait for its text answer."""
+        return self._submit(lambda: run_command(self.store, self.cfg, line)[1], timeout)
+
+    def submit_action(self, payload: dict[str, Any], timeout: float = 10.0) -> tuple[int, str]:
+        """Hand a structured action (the web buttons) to the service thread."""
+        return self._submit(lambda: run_action(self.store, self.cfg, payload), timeout)
+
+    def _submit(self, job: Callable[[], object], timeout: float) -> tuple[int, str]:
         reply: queue.Queue = queue.Queue(maxsize=1)
-        self._queue.put((line, reply))
+        self._queue.put((job, reply))
         try:
             return reply.get(timeout=timeout)
         except queue.Empty:
@@ -75,9 +83,23 @@ class Service:
 
     def tick(self) -> None:
         self._running = True
+        self._last_tick = self.clock()
         self._drain_commands()
         self._maybe_refresh()
         self._tick_miner()
+        self.refresh_snapshot()
+
+    def step(self) -> None:
+        """Cheap loop entry for `drops serve`: answer commands and rebuild the snapshot
+        every call (so the live clock ticks in seconds), but only tick the miner and pull
+        the platforms on their own intervals."""
+        self._running = True
+        self._drain_commands()
+        now = self.clock()
+        if now - self._last_tick >= self.tick_s:
+            self._last_tick = now
+            self._maybe_refresh()
+            self._tick_miner()
         self.refresh_snapshot()
 
     def refresh_snapshot(self) -> None:
@@ -88,13 +110,11 @@ class Service:
     def _drain_commands(self) -> None:
         for _ in range(COMMANDS_PER_TICK):
             try:
-                line, reply = self._queue.get_nowait()
+                job, reply = self._queue.get_nowait()
             except queue.Empty:
                 return
             try:
-                _keep_running, output = run_command(self.store, self.cfg, line)
-                text = ui_state.render_text(output)
-                reply.put((200, text))
+                reply.put((200, ui_state.render_text(job())))
             except Exception as exc:  # noqa: BLE001 - never kill the loop for one command
                 reply.put((500, f"command failed: {type(exc).__name__}: {exc}"))
 

@@ -148,6 +148,20 @@ def test_running_flag_starts_false_and_stop_sets_it():
     store.close()
 
 
+def test_step_ticks_the_clock_without_ticking_the_miner():
+    now = [1000.0]
+    store, cfg, _miner = _fixtures()
+    miner = Miner(store, cfg, engine_factory=lambda mode: FakeEngine(), clock=lambda: now[0])
+    svc = Service(store, cfg, miner, tick_s=3600, refresh_s=3600, clock=lambda: now[0])
+    svc.step()                       # first step: miner tick starts watching
+    assert svc.snapshot()["miner"]["state"] == "Watching"
+    now[0] += 4
+    svc.step()                       # cheap step: snapshot only
+    assert svc.snapshot()["miner"]["elapsed_seconds"] == 4
+    assert svc.snapshot()["miner"]["total_text"].count(":") == 1
+    store.close()
+
+
 def main() -> int:
     tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]
     for test in tests:

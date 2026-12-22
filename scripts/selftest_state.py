@@ -109,6 +109,7 @@ def test_miner_section_reports_elapsed_seconds():
     assert snap["miner"]["state"] == "Watching"
     assert snap["miner"]["elapsed_seconds"] == 61
     assert snap["miner"]["elapsed_text"] == "1:01"
+    assert snap["miner"]["total_text"] == "1:30:00", snap["miner"]["total_text"]
     miner.stop_watching("test")
     store.close()
 

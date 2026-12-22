@@ -46,11 +46,13 @@ def _miner_section(miner: Miner) -> dict[str, Any]:
         "minutes_mined": int(status.minutes_mined),
         "elapsed_seconds": seconds,
         "elapsed_text": format_duration(seconds or 0),
+        "total_text": format_span(int(status.minutes_mined)),
     }
 
 
 def _reward(reward) -> dict[str, Any]:
     return {
+        "id": reward.reward_id,
         "name": reward.name,
         "pct": int(round(reward.pct)),
         "claimed": bool(reward.is_claimed),
