@@ -112,6 +112,13 @@ def test_index_serves_the_page():
         assert html.lstrip().lower().startswith("<!doctype html>"), html[:40]
         assert 'id="prompt"' in html
         assert "/api/state" in html
+        for section in ("mine", "inventory", "log", "settings"):
+            assert f'data-go="{section}"' in html, section
+            assert f'id="section-{section}"' in html, section
+        assert 'aria-current="page"' in html
+        assert "text-wrap: balance" in html, "headings should balance"
+        assert "tabular-nums" in html, "numbers should be tabular"
+        assert "linear-gradient" not in html, "no gradients"
     finally:
         server.shutdown()
         store.close()
