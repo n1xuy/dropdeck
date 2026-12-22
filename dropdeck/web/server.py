@@ -7,6 +7,7 @@ hand commands to the service thread through its queue.
 from __future__ import annotations
 
 import json
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -69,15 +70,20 @@ class Handler(BaseHTTPRequestHandler):
         self._json(status, {"ok": status == 200, "output": output})
 
 
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # On Windows SO_REUSEADDR lets two servers bind the same port, so a stale instance
+    # would silently steal it. Keep the Unix behaviour (reuse is harmless there).
+    allow_reuse_address = sys.platform != "win32"
+
+
 def make_server(service: Service, host: str = DEFAULT_HOST,
                 port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
     handler = type("BoundHandler", (Handler,), {"service": service})
     try:
-        server = ThreadingHTTPServer((host, port), handler)
+        return _Server((host, port), handler)
     except OSError as exc:
         raise OSError(f"port {port} is already in use on {host}: {exc}") from exc
-    server.daemon_threads = True
-    return server
 
 
 def serve_in_thread(server: ThreadingHTTPServer) -> threading.Thread:

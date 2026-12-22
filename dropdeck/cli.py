@@ -212,6 +212,62 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    """Loopback web dashboard: the miner runs here, the browser only reads state."""
+    import time
+    import webbrowser
+
+    from .live import LiveChecker
+    from .miner import Miner
+    from .service import Service
+    from .ui.app import stop_mining_if_needed
+    from .web.server import make_server, serve_in_thread
+
+    cfg = _cfg()
+    store = _store()
+    miner = Miner(store, cfg, checker=LiveChecker(store))
+
+    def refresh() -> None:
+        if not args.no_refresh:
+            from .discover import refresh as do_refresh
+
+            do_refresh()
+
+    service = Service(store, cfg, miner, refresh=refresh,
+                      tick_s=args.tick, refresh_s=args.refresh)
+    try:
+        server = make_server(service, host=args.host, port=args.port)
+    except OSError as exc:
+        console.print(f"[red]{exc}[/red]")
+        store.close()
+        return 1
+
+    host, port = server.server_address[:2]
+    url = f"http://{host}:{port}/"
+    serve_in_thread(server)
+    console.print(f"[green]DropDeck dashboard[/green]: {url}")
+    console.print("[dim]Ctrl+C to stop. The miner runs in this process.[/dim]")
+    if not args.no_browser:
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
+
+    try:
+        while True:
+            service.tick()
+            time.sleep(service.tick_s)
+    except KeyboardInterrupt:
+        console.print("[yellow]stopping[/yellow]")
+    finally:
+        service.stop()
+        server.shutdown()
+        server.server_close()
+        stop_mining_if_needed(miner)
+        store.close()
+    return 0
+
+
 def cmd_plan(args: argparse.Namespace) -> int:
     store = _store()
     console.print(commands.plan_table(store, _cfg()))
@@ -339,6 +395,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--refresh", type=float, default=120.0, help="seconds between campaign pulls")
     p_run.add_argument("--no-refresh", action="store_true", help="never touch the network")
     p_run.set_defaults(func=cmd_run)
+    p_serve = sub.add_parser("serve", help="web dashboard on localhost")
+    p_serve.add_argument("--port", type=int, default=8787)
+    p_serve.add_argument("--host", default="127.0.0.1")
+    p_serve.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    p_serve.add_argument("--no-refresh", action="store_true", help="never touch the network")
+    p_serve.add_argument("--tick", type=float, default=20.0, help="seconds between miner ticks")
+    p_serve.add_argument("--refresh", type=float, default=120.0,
+                         help="seconds between campaign pulls")
+    p_serve.set_defaults(func=cmd_serve)
+
     p_plan = sub.add_parser("plan", help="dry run: what would happen next")
     p_plan.set_defaults(func=cmd_plan)
     p_claim = sub.add_parser("claim", help="claim ready rewards")

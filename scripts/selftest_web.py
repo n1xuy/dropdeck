@@ -184,6 +184,32 @@ def test_server_binds_loopback_only():
         store.close()
 
 
+def test_port_in_use_reports_the_port():
+    service, store = _fixtures()
+    first = make_server(service, port=0)
+    port = first.server_address[1]
+    try:
+        try:
+            make_server(service, port=port)
+        except OSError as exc:
+            assert str(port) in str(exc), str(exc)
+        else:
+            raise AssertionError("expected OSError for a taken port")
+    finally:
+        first.server_close()   # never served, so shutdown() would block
+        store.close()
+
+
+def test_serve_parser_has_defaults():
+    from dropdeck.cli import build_parser
+
+    args = build_parser().parse_args(["serve"])
+    assert args.port == 8787, args.port
+    assert args.host == "127.0.0.1", args.host
+    assert args.no_browser is False
+    assert callable(args.func)
+
+
 def main() -> int:
     tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]
     for test in tests:
