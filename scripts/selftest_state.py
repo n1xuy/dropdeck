@@ -1,0 +1,167 @@
+"""Offline self-test: the plain-dict state snapshot every view reads.
+
+Run: .venv\\Scripts\\python.exe scripts\\selftest_state.py
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ.setdefault("DROPDECK_HOME", tempfile.mkdtemp())
+
+from dropdeck import auth
+from dropdeck.config import Config
+from dropdeck.miner import Miner
+from dropdeck.models import Campaign, Channel, Platform, Reward
+from dropdeck.store import Store
+from dropdeck.ui import state
+
+
+class FakeEngine:
+    name = "fake"
+
+    def start(self, platform, login):
+        return None
+
+    def stop(self):
+        return None
+
+    def healthy(self):
+        return True
+
+
+def _fixtures(now):
+    store = Store(Path(tempfile.mkdtemp()) / "t.db")
+    campaign = Campaign(
+        platform=Platform.KICK,
+        campaign_id="camp-1",
+        name="Rustmas 2026",
+        slug="rust",
+        ends_at="2027-01-07T19:00:00Z",
+        rewards=[
+            Reward(reward_id="r1", name="Sleigh", minutes_required=60,
+                   minutes_mined=60, claimed_at="server"),
+            Reward(reward_id="r2", name="Gingerbread Furnace", minutes_required=180,
+                   minutes_mined=90),
+        ],
+        channels=[Channel(platform=Platform.KICK, campaign_id="camp-1", login="oilrats", live=True)],
+    )
+    store.upsert_campaign(campaign)
+    store.upsert_account(Platform.KICK, "axiomten", "")
+    store.upsert_account(Platform.TWITCH, None, "")
+    auth.session_path(Platform.KICK).write_text("{}", encoding="utf-8")
+
+    cfg = Config.load()
+    cfg.data["watchlist"] = ["Rustmas 2026"]
+    miner = Miner(store, cfg, engine_factory=lambda mode: FakeEngine(), clock=lambda: now[0])
+    return store, cfg, miner, campaign, campaign.channels[0]
+
+
+def test_snapshot_shape_and_values():
+    store, cfg, miner, _c, _ch = _fixtures([1000.0])
+    snap = state.snapshot(store, cfg, miner)
+    assert set(snap) == {"accounts", "engine", "watchlist", "miner", "campaigns", "decisions"}
+    kick = next(a for a in snap["accounts"] if a["platform"] == "kick")
+    assert kick["username"] == "axiomten"
+    assert kick["signed_in"] is True
+    twitch = next(a for a in snap["accounts"] if a["platform"] == "twitch")
+    assert twitch["signed_in"] is False
+    assert snap["engine"] == "auto"
+    assert snap["watchlist"] == ["Rustmas 2026"]
+    store.close()
+
+
+def test_snapshot_never_contains_none_text():
+    store, cfg, miner, _c, _ch = _fixtures([1000.0])
+    store.upsert_account(Platform.TWITCH, None, "")
+    snap = state.snapshot(store, cfg, miner)
+    for account in snap["accounts"]:
+        assert isinstance(account["username"], str)
+        assert account["username"] not in ("None", "", "?")
+    for campaign in snap["campaigns"]:
+        assert isinstance(campaign["rewards"], list)
+    store.close()
+
+
+def test_reward_rows_carry_seconds_and_claimed():
+    store, cfg, miner, _c, _ch = _fixtures([1000.0])
+    snap = state.snapshot(store, cfg, miner)
+    campaign = next(c for c in snap["campaigns"] if c["name"] == "Rustmas 2026")
+    furnace = next(r for r in campaign["rewards"] if r["name"] == "Gingerbread Furnace")
+    assert furnace["left_text"] == "1:30:00"
+    assert furnace["claimed"] is False
+    sleigh = next(r for r in campaign["rewards"] if r["name"] == "Sleigh")
+    assert sleigh["claimed"] is True
+    assert campaign["watched"] is True
+    store.close()
+
+
+def test_miner_section_reports_elapsed_seconds():
+    now = [1000.0]
+    store, cfg, miner, campaign, channel = _fixtures(now)
+    miner.start_watching(campaign, channel)
+    now[0] = 1061.0
+    snap = state.snapshot(store, cfg, miner)
+    assert snap["miner"]["state"] == "Watching"
+    assert snap["miner"]["elapsed_seconds"] == 61
+    assert snap["miner"]["elapsed_text"] == "1:01"
+    miner.stop_watching("test")
+    store.close()
+
+
+def test_miner_section_is_idle_without_a_session():
+    store, cfg, miner, _c, _ch = _fixtures([1000.0])
+    snap = state.snapshot(store, cfg, miner)
+    assert snap["miner"]["state"] == "Idle"
+    assert snap["miner"]["elapsed_seconds"] is None
+    store.close()
+
+
+def test_snapshot_survives_non_ascii_names():
+    store, cfg, miner, _c, _ch = _fixtures([1000.0])
+    store.upsert_campaign(Campaign(platform=Platform.KICK, campaign_id="camp-2",
+                                   name="TFT 🎄 Édition", slug="tft"))
+    snap = state.snapshot(store, cfg, miner)
+    assert any(c["name"] == "TFT 🎄 Édition" for c in snap["campaigns"])
+    store.close()
+
+
+def test_decisions_are_newest_first():
+    store, cfg, miner, _c, _ch = _fixtures([1000.0])
+    store.decide(Platform.KICK, "first", {})
+    store.decide(Platform.KICK, "second", {})
+    snap = state.snapshot(store, cfg, miner)
+    kinds = [d["kind"] for d in snap["decisions"]]
+    assert kinds[0] == "second" and "first" in kinds
+    store.close()
+
+
+def test_render_text_flattens_a_rich_table():
+    from rich.table import Table
+
+    table = Table(title="t")
+    table.add_column("reward")
+    table.add_row("Sleigh")
+    text = state.render_text(table)
+    assert "Sleigh" in text
+
+
+def test_render_text_passes_strings_through():
+    assert "hello" in state.render_text("hello")
+
+
+def main() -> int:
+    tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]
+    for test in tests:
+        test()
+        print(f"  ok  {test.__name__}")
+    print("\nALL STATE TESTS PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
