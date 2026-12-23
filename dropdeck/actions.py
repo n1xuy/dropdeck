@@ -33,24 +33,36 @@ def _clean(arg: Any) -> str:
     return str(arg or "").strip().strip('"').strip("'").strip()
 
 
-def _watch(cfg: Config, name: str) -> str:
-    name = _clean(name)
+def _watch(cfg: Config, payload: dict[str, Any]) -> str:
+    name = _clean(payload.get("name"))
+    platform = str(payload.get("platform") or "").lower()
     if not name:
         return "usage: watch <campaign>"
+    if platform:
+        if platform not in ("twitch", "kick"):
+            raise ValueError(f"unknown platform {platform!r}")
+        cfg.watch(platform, name)
+        return f"watchlist ({platform}): {', '.join(cfg.platform_watchlist(platform))}"
     watchlist = cfg.watchlist
-    added = False
     if name.lower() not in [w.lower() for w in watchlist]:
         watchlist.append(name)
         cfg.data["watchlist"] = watchlist
         cfg.save()
-        added = True
     return f"watchlist: {', '.join(cfg.watchlist)}"
 
 
-def _unwatch(cfg: Config, name: str) -> str:
-    name = _clean(name)
+def _unwatch(cfg: Config, payload: dict[str, Any]) -> str:
+    name = _clean(payload.get("name"))
+    platform = str(payload.get("platform") or "").lower()
     if not name:
         return "usage: unwatch <campaign>"
+    if platform:
+        if platform not in ("twitch", "kick"):
+            raise ValueError(f"unknown platform {platform!r}")
+        removed = cfg.unwatch(platform, name)
+        if not removed:
+            return f"{name} is not in the {platform} watchlist"
+        return f"watchlist ({platform}): {', '.join(cfg.platform_watchlist(platform)) or '(empty)'}"
     watchlist = cfg.watchlist
     if name.lower() not in [w.lower() for w in watchlist]:
         return f"{name} is not in the watchlist"
@@ -204,9 +216,9 @@ def run_action(store: Store, cfg: Config, payload: dict[str, Any],
         raise ValueError("action must be an object")
     action = str(payload.get("action") or "")
     if action == "watch":
-        return _watch(cfg, payload.get("name"))
+        return _watch(cfg, payload)
     if action == "unwatch":
-        return _unwatch(cfg, payload.get("name"))
+        return _unwatch(cfg, payload)
     if action == "refresh":
         return _refresh()
     if action == "claim":

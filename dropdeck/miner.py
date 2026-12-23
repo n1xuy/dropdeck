@@ -69,6 +69,28 @@ class Miner:
 
     # ------------------------------------------------------------------ selection
 
+    def _live_status(self, platform: Platform, login: str) -> dict | None:
+        """{'live', 'category'} from the checker; falls back to is_live-only checkers."""
+        if self.checker is None:
+            return None
+        fn = getattr(self.checker, "channel_status", None)
+        if fn is not None:
+            try:
+                return fn(platform, login)
+            except Exception:  # noqa: BLE001 - unknown is a valid answer
+                return None
+        live = self.checker.is_live(platform, login)
+        return None if live is None else {"live": bool(live), "category": None}
+
+    @staticmethod
+    def _wrong_category(campaign: Campaign, status: dict | None) -> bool:
+        if not status or not campaign.slug:
+            return False
+        category = status.get("category")
+        if not category:
+            return False
+        return str(category).lower() != str(campaign.slug).lower()
+
     def candidates(self) -> list[Campaign]:
         """Watched campaigns that still have minutes to make, most urgent first.
 
@@ -88,7 +110,7 @@ class Miner:
                 continue
             if campaign.is_expired or not campaign.has_progress_to_make:
                 continue
-            if not self.cfg.is_watched(campaign.name, campaign.slug):
+            if not self.cfg.is_watched(campaign.name, campaign.slug, campaign.platform.value):
                 continue
             policy = self.cfg.policy_for(campaign.name, campaign.slug)
             if policy.mode == "never":
@@ -193,16 +215,25 @@ class Miner:
                                      detail="nothing on the watchlist needs minutes")
                 return self.status
             campaign, channel = picked
-            if self.checker is not None:
-                live = self.checker.is_live(campaign.platform, channel.login)
-                if live is False:
-                    # Kick's category lists go stale; trust the live check, not the DB.
-                    self.store.set_channel_live(campaign.platform, campaign.campaign_id,
-                                                channel.login, False, "offline at pick time")
-                    self.store.decide(campaign.platform, "channel_stale",
-                                      {"channel": channel.login},
-                                      campaign_id=campaign.campaign_id)
-                    continue
+            status = self._live_status(campaign.platform, channel.login)
+            if status is not None and status.get("live") is False:
+                # Kick's category lists go stale; trust the live check, not the DB.
+                self.store.set_channel_live(campaign.platform, campaign.campaign_id,
+                                            channel.login, False, "offline at pick time")
+                self.store.decide(campaign.platform, "channel_stale",
+                                  {"channel": channel.login},
+                                  campaign_id=campaign.campaign_id)
+                continue
+            if self._wrong_category(campaign, status):
+                self.store.set_channel_eligible(
+                    campaign.platform, campaign.campaign_id, channel.login, False,
+                    f"streams {status['category']}, campaign wants {campaign.slug}",
+                )
+                self.store.decide(campaign.platform, "channel_wrong_category",
+                                  {"channel": channel.login, "category": status["category"],
+                                   "expected": campaign.slug},
+                                  campaign_id=campaign.campaign_id)
+                continue
             try:
                 self.start_watching(campaign, channel)
             except RuntimeError as exc:
@@ -221,21 +252,32 @@ class Miner:
             self.stop_watching("campaign disappeared")
             return self.status
         # 0. still wanted? unwatching (or disabling the platform) ends the session now
-        if not self.cfg.is_watched(campaign.name, campaign.slug):
+        if not self.cfg.is_watched(campaign.name, campaign.slug, campaign.platform.value):
             self.stop_watching("unwatched")
             return self.status
         if not self.cfg.platform_enabled(campaign.platform.value):
             self.stop_watching("platform disabled")
             return self.status
-        if self.checker is not None:
-            live = self.checker.is_live(campaign.platform, channel)
-            if live is False:
-                minutes = penalize(self.store, campaign.platform, channel, "went offline")
-                self.store.decide(campaign.platform, "channel_offline",
-                                  {"channel": channel, "cooldown_minutes": minutes},
-                                  campaign_id=campaign.campaign_id)
-                self.stop_watching("streamer offline")
-                return self.status
+        status = self._live_status(campaign.platform, channel)
+        if status is not None and status.get("live") is False:
+            minutes = penalize(self.store, campaign.platform, channel, "went offline")
+            self.store.decide(campaign.platform, "channel_offline",
+                              {"channel": channel, "cooldown_minutes": minutes},
+                              campaign_id=campaign.campaign_id)
+            self.stop_watching("streamer offline")
+            return self.status
+        if self._wrong_category(campaign, status):
+            # they are live but playing something else: no minutes accrue, don't blame them
+            self.store.set_channel_eligible(
+                campaign.platform, campaign.campaign_id, channel, False,
+                f"streams {status['category']}, campaign wants {campaign.slug}",
+            )
+            self.store.decide(campaign.platform, "channel_wrong_category",
+                              {"channel": channel, "category": status["category"],
+                               "expected": campaign.slug},
+                              campaign_id=campaign.campaign_id)
+            self.stop_watching("streamer changed game")
+            return self.status
 
         # 2. did the engine die?
         if self.engine is not None and getattr(self.engine, "challenged", None) is not None \

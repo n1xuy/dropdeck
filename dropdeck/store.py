@@ -321,6 +321,15 @@ class Store:
             for r in rows
         ]
 
+    def set_channel_eligible(self, platform: Platform, campaign_id: str, login: str,
+                             eligible: bool, reason: str | None = None) -> None:
+        self.conn.execute(
+            "UPDATE channels SET eligible=?, reject_reason=?, checked_at=? "
+            "WHERE platform=? AND campaign_id=? AND login=?",
+            (int(eligible), reason, utcnow().isoformat(), platform.value, campaign_id, login),
+        )
+        self.conn.commit()
+
     def set_channel_live(self, platform: Platform, campaign_id: str, login: str,
                          live: bool, reason: str | None = None) -> None:
         self.conn.execute(

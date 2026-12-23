@@ -36,6 +36,8 @@ class Service:
     ) -> None:
         self.store = store
         self.cfg = cfg
+        if store is not None:
+            cfg.migrate_watchlist(store)
         if isinstance(miners, Miner):
             platform = getattr(miners, "platform_filter", None) or Platform.KICK
             self.miners: dict[Platform, Miner] = {platform: miners}
@@ -83,8 +85,13 @@ class Service:
 
         def job():
             result = actions.run_action(self.store, self.cfg, payload, auth=self.auth)
-            if payload.get("action") in ("watch", "unwatch"):
-                # channels are discovered during refresh; do it right after this step
+            action = payload.get("action")
+            if action in ("watch", "unwatch", "set-platform"):
+                # re-evaluate the miner right away (unwatch/disable must stop within a
+                # second, not at the next health_tick_s)
+                self._last_tick = float("-inf")
+            if action == "watch":
+                # channel discovery happens in refresh; only watching needs it
                 self._last_refresh = float("-inf")
             return result
 

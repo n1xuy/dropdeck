@@ -51,6 +51,27 @@ class FakeAuth:
         return f"opening Chrome for {platform.label}"
 
 
+def test_watchlists_are_per_platform():
+    """Watching/unwatching a campaign on Kick must not touch the same-named Twitch campaign."""
+    store, cfg = _fixtures()
+    actions.run_action(store, cfg, {"action": "watch", "platform": "kick",
+                                    "name": "Rustmas 2026"})
+    actions.run_action(store, cfg, {"action": "watch", "platform": "twitch",
+                                    "name": "Rustmas 2026"})
+    assert cfg.is_watched("Rustmas 2026", None, "kick")
+    assert cfg.is_watched("Rustmas 2026", None, "twitch")
+    out = actions.run_action(store, cfg, {"action": "unwatch", "platform": "kick",
+                                          "name": "Rustmas 2026"})
+    print("  unwatch kick ->", out)
+    assert not cfg.is_watched("Rustmas 2026", None, "kick"), "kick entry must be gone"
+    assert cfg.is_watched("Rustmas 2026", None, "twitch"), "twitch entry must survive"
+    reloaded = Config.load()
+    assert not reloaded.is_watched("Rustmas 2026", None, "kick")
+    assert reloaded.is_watched("Rustmas 2026", None, "twitch")
+    store.close()
+    print("  ok  test_watchlists_are_per_platform")
+
+
 def test_set_platform_toggles():
     store, cfg = _fixtures()
     out = actions.run_action(store, cfg,

@@ -17,7 +17,7 @@ os.environ.setdefault("DROPDECK_HOME", tempfile.mkdtemp())
 
 from dropdeck import auth
 from dropdeck.config import Config
-from dropdeck.miner import Miner
+from dropdeck.miner import Miner, State
 from dropdeck.models import Campaign, Channel, Platform, Reward
 from dropdeck.service import Service
 from dropdeck.store import Store
@@ -82,6 +82,29 @@ def test_tick_answers_a_submitted_action():
     assert status == 200, (status, text)
     assert "Sunset Drop" in text, text
     assert "Sunset Drop" in svc.snapshot()["watchlist"]
+    store.close()
+
+
+def test_unwatch_stops_watching_on_the_next_step_not_next_tick():
+    """Actions must re-tick the miner in the same step: waiting for health_tick_s (20s)
+    makes unwatch/disable look like the watch keeps running."""
+    svc, store = _service(tick_s=3600)
+    svc.step()
+    miner = svc.miners[Platform.KICK]
+    assert miner.status.state is State.WATCHING, miner.status
+    result: dict = {}
+    thread = threading.Thread(
+        target=lambda: result.update(
+            r=svc.submit_action({"action": "unwatch", "platform": "kick",
+                                 "name": "Rustmas 2026"}, timeout=5)
+        )
+    )
+    thread.start()
+    time.sleep(0.05)
+    svc.step()
+    thread.join(5)
+    assert result["r"][0] == 200, result
+    assert miner.status.state is State.IDLE, "unwatch must stop the watch immediately"
     store.close()
 
 

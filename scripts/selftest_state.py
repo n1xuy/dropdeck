@@ -66,8 +66,8 @@ def _fixtures(now):
 def test_snapshot_shape_and_values():
     store, cfg, miner, _c, _ch = _fixtures([1000.0])
     snap = state.snapshot(store, cfg, miner)
-    assert set(snap) == {"accounts", "engine", "watchlist", "miners", "campaigns",
-                        "decisions", "settings", "auth"}
+    assert set(snap) == {"accounts", "engine", "watchlist", "watchlists", "miners",
+                        "campaigns", "decisions", "settings", "auth"}
     kick = next(a for a in snap["accounts"] if a["platform"] == "kick")
     assert kick["username"] == "axiomten"
     assert kick["signed_in"] is True
@@ -76,6 +76,41 @@ def test_snapshot_shape_and_values():
     assert snap["engine"] == "auto"
     assert snap["watchlist"] == ["Rustmas 2026"]
     store.close()
+
+
+def test_watchlist_is_per_platform():
+    """A watched Kick campaign must not mark the same-named Twitch campaign watched."""
+    store, cfg, miner, campaign, _ch = _fixtures([1000.0])
+    cfg.data["watchlist"] = []
+    cfg.data["watchlists"] = {"kick": ["Rustmas 2026"], "twitch": []}
+    store.upsert_campaign(
+        Campaign(
+            platform=Platform.TWITCH, campaign_id="tw-1", name="Rustmas 2026", slug="rust",
+            ends_at="2027-01-07T19:00:00Z",
+            rewards=[Reward(reward_id="twr1", name="Item", minutes_required=60)],
+            channels=[],
+        )
+    )
+    snap = state.snapshot(store, cfg, miner)
+    kick = next(c for c in snap["campaigns"] if c["platform"] == "kick")
+    twitch = next(c for c in snap["campaigns"] if c["platform"] == "twitch")
+    assert kick["watched"] is True
+    assert twitch["watched"] is False, "twitch must not inherit the kick watchlist"
+    assert snap["watchlists"]["kick"] == ["Rustmas 2026"]
+    assert snap["watchlists"]["twitch"] == []
+    store.close()
+    print("  ok  test_watchlist_is_per_platform")
+
+
+def test_legacy_watchlist_migrates_to_matching_platform_only():
+    store, cfg, _miner, _c, _ch = _fixtures([1000.0])
+    assert cfg.watchlist == ["Rustmas 2026"]          # legacy flat list in the fixture
+    cfg.migrate_watchlist(store)
+    assert cfg.data["watchlist"] == []
+    assert cfg.is_watched("Rustmas 2026", None, "kick") is True
+    assert cfg.is_watched("Rustmas 2026", None, "twitch") is False
+    store.close()
+    print("  ok  test_legacy_watchlist_migrates_to_matching_platform_only")
 
 
 def test_snapshot_never_contains_none_text():

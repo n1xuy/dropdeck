@@ -211,7 +211,7 @@ def _build_twitch_campaigns(client: TwitchClient, store: Store,
         if not rewards:
             continue  # nothing watchable (e.g. a sub-only badge campaign)
 
-        watched = cfg.is_watched(name, game.get("slug"))
+        watched = cfg.is_watched(name, game.get("slug"), Platform.TWITCH.value)
         prior = existing.get(campaign_id)
         if watched:
             channels = _twitch_channels(client, campaign_id, detail)
@@ -289,8 +289,10 @@ def _kick_reward_progress(progress_payload: Any) -> dict[str, dict[str, Any]]:
     return out
 
 
-def _build_kick_campaigns(client: KickClient, store: Store, check_live: bool = True) -> list[Campaign]:
+def _build_kick_campaigns(client: KickClient, store: Store, check_live: bool = True,
+                          cfg: Config | None = None) -> list[Campaign]:
     raw = client.campaigns()
+    existing = {c.campaign_id: c for c in store.campaigns(Platform.KICK)}
     try:
         progress = _kick_reward_progress(client.progress())
     except KickError as exc:
@@ -323,6 +325,8 @@ def _build_kick_campaigns(client: KickClient, store: Store, check_live: bool = T
         if not rewards:
             continue
 
+        name = str(campaign.get("name") or campaign_id)
+        watched = cfg is None or cfg.is_watched(name, category.get("slug"), Platform.KICK.value)
         channels: list[Channel] = []
         for channel in campaign.get("channels") or []:
             login = channel.get("slug") or ((channel.get("user") or {}).get("username"))
@@ -337,8 +341,13 @@ def _build_kick_campaigns(client: KickClient, store: Store, check_live: bool = T
             )
 
         # Kick campaigns with an empty channel list mean "watch any channel in the
-        # campaign's category". Discover live channels from the category livestreams API.
-        if not channels and category.get("id") is not None:
+        # campaign's category". Discover live channels from the category livestreams API,
+        # but only for watched campaigns: 40 channels x every campaign would swamp the
+        # liveness budget and starve the campaigns actually being mined.
+        if not watched:
+            prior = existing.get(campaign_id)
+            channels = prior.channels if prior else []
+        elif not channels and category.get("id") is not None:
             try:
                 live_streams = client.category_livestreams(category["id"])
             except KickError:
@@ -365,7 +374,7 @@ def _build_kick_campaigns(client: KickClient, store: Store, check_live: bool = T
             Campaign(
                 platform=Platform.KICK,
                 campaign_id=campaign_id,
-                name=str(campaign.get("name") or campaign_id),
+                name=name,
                 game_name=category.get("name"),
                 game_id=str(category.get("id") or "") or None,
                 slug=category.get("slug"),
@@ -378,7 +387,7 @@ def _build_kick_campaigns(client: KickClient, store: Store, check_live: bool = T
         )
 
     if check_live:
-        _refresh_kick_liveness(client, out)
+        _refresh_kick_liveness(client, out, cfg=cfg)
 
     for campaign in out:
         store.upsert_campaign(campaign)
@@ -387,20 +396,29 @@ def _build_kick_campaigns(client: KickClient, store: Store, check_live: bool = T
 
 
 def _refresh_kick_liveness(client: KickClient, campaigns: list[Campaign],
-                           limit: int = 30, workers: int = 8) -> None:
-    """Check live state for up to `limit` channels of the campaigns, in parallel."""
+                           limit: int = 30, workers: int = 8,
+                           cfg: Config | None = None) -> None:
+    """Check live state for channels of the campaigns, in parallel.
+
+    The budget is per campaign: one campaign with 60 channels must not consume the
+    whole check and leave later campaigns with stale rows forever.
+    """
+    targets = campaigns
+    if cfg is not None:
+        targets = [c for c in campaigns if cfg.is_watched(c.name, c.slug, Platform.KICK.value)]
+
     logins: list[str] = []
     seen: set[str] = set()
-    for campaign in campaigns:
+    for campaign in targets:
+        budget = limit
         for channel in campaign.channels:
             if channel.login in seen:
                 continue
             seen.add(channel.login)
             logins.append(channel.login)
-            if len(logins) >= limit:
+            budget -= 1
+            if budget <= 0:
                 break
-        if len(logins) >= limit:
-            break
 
     def check(login: str) -> tuple[str, dict[str, Any] | None, str | None]:
         try:
@@ -413,7 +431,7 @@ def _refresh_kick_liveness(client: KickClient, campaigns: list[Campaign],
         for login, info, error in pool.map(check, logins):
             results[login] = (info, error)
 
-    for campaign in campaigns:
+    for campaign in targets:
         for channel in campaign.channels:
             if channel.login not in results:
                 continue
@@ -427,7 +445,7 @@ def _refresh_kick_liveness(client: KickClient, campaigns: list[Campaign],
             channel.category = (info["category_names"] or [None])[0]
             channel.display_name = info["display_name"]
             if (campaign.slug and info["categories"]
-                    and campaign.slug.lower() not in info["categories"]):
+                    and campaign.slug.lower() not in [c.lower() for c in info["categories"]]):
                 channel.eligible = False
                 channel.reject_reason = (
                     f"category is {info['categories'][0]}, campaign wants {campaign.slug}"
@@ -452,7 +470,7 @@ def refresh(platform: Platform | None = None) -> str:
                     lines.append(f"Twitch: {len(campaigns)} active campaigns")
                 else:
                     client = KickClient(store=store)
-                    campaigns = _build_kick_campaigns(client, store)
+                    campaigns = _build_kick_campaigns(client, store, cfg=cfg)
                     store.upsert_account(Platform.KICK, client.whoami(), "")
                     store.decide(Platform.KICK, "refresh", {"campaigns": len(campaigns)})
                     lines.append(f"Kick: {len(campaigns)} active campaigns")

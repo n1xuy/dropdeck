@@ -157,6 +157,14 @@ def test_page_script_parses():
         os.unlink(path)
 
 
+def test_watch_buttons_carry_platform():
+    for action in ('data-act="watch"', 'data-act="unwatch"'):
+        idx = APP_JS.find(action)
+        assert idx != -1, action
+        snippet = APP_JS[idx:idx + 260]
+        assert "data-platform=" in snippet, f"{action} must send its platform"
+
+
 def test_board_platform_toggle():
     """Each board carries a Disable/Enable button that flips accounts.<platform>.enabled."""
     assert 'data-act="set-platform"' in APP_JS, "board needs a platform toggle"

@@ -74,7 +74,8 @@ function renderWatchedChips(platform, campaigns) {
   setHtml(holder, watched.map((c) => `<span class="chip watch">${fmt(c.name)}${
     c.game ? ` <span class="faint">· ${fmt(c.game)}</span>` : ""}
     <button type="button" aria-label="Unwatch ${fmt(c.name)}" data-act="unwatch"
-            data-name="${fmt(c.name)}" data-act-label="Unwatching">×</button></span>`).join(""));
+            data-platform="${platform}" data-name="${fmt(c.name)}"
+            data-act-label="Unwatching">×</button></span>`).join(""));
 }
 
 function renderCampaignBrowser(platform, campaigns) {
@@ -94,10 +95,10 @@ function renderCampaignBrowser(platform, campaigns) {
   const shown = mine.slice(0, 80);
   const rows = shown.map((c) => {
     const button = c.watched
-      ? `<button type="button" class="btn danger" data-act="unwatch" data-name="${fmt(c.name)}"
-           data-act-label="Unwatching">Unwatch</button>`
-      : `<button type="button" class="btn primary" data-act="watch" data-name="${fmt(c.name)}"
-           data-act-label="Watching">Watch</button>`;
+      ? `<button type="button" class="btn danger" data-act="unwatch" data-platform="${platform}"
+           data-name="${fmt(c.name)}" data-act-label="Unwatching">Unwatch</button>`
+      : `<button type="button" class="btn primary" data-act="watch" data-platform="${platform}"
+           data-name="${fmt(c.name)}" data-act-label="Watching">Watch</button>`;
     return `<tr>
       <td><div>${fmt(c.name)}</div><div class="faint truncate">${fmt(c.game || "—")}</div></td>
       <td class="num faint">${c.rewards.length} ${c.rewards.length === 1 ? "reward" : "rewards"}</td>
@@ -253,10 +254,17 @@ function collectSettings() {
 }
 
 function renderSettings(state) {
-  $("watchlist").innerHTML = state.watchlist.length
-    ? state.watchlist.map((w) => `<span class="chip watch">${fmt(w)}
-        <button type="button" aria-label="Remove ${fmt(w)} from the watchlist"
-                data-act="unwatch" data-name="${fmt(w)}" data-act-label="Unwatching">×</button></span>`).join("")
+  const perPlatform = state.watchlists || {};
+  const chips = [];
+  for (const platform of PLATFORMS) {
+    for (const w of (perPlatform[platform] || [])) {
+      chips.push(`<span class="chip watch"><span class="faint">${LABELS[platform]}</span> ${fmt(w)}
+        <button type="button" aria-label="Remove ${fmt(w)} from the ${LABELS[platform]} watchlist"
+                data-act="unwatch" data-platform="${platform}" data-name="${fmt(w)}"
+                data-act-label="Unwatching">×</button></span>`);
+    }
+  }
+  $("watchlist").innerHTML = chips.length ? chips.join("")
     : `<div class="empty" style="padding:8px 0">Watchlist is empty, so nothing is mined.<br>
        Add a campaign on the Mine page.</div>`;
   const accounts = state.accounts.map((a) =>

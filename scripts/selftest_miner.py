@@ -40,9 +40,15 @@ class FakeEngine:
 class FakeChecker:
     def __init__(self) -> None:
         self.offline: set[str] = set()
+        self.categories: dict[str, str] = {}
 
     def is_live(self, platform: Platform, login: str) -> bool | None:
         return login not in self.offline
+
+    def channel_status(self, platform: Platform, login: str) -> dict | None:
+        if login in self.offline:
+            return {"live": False, "category": None}
+        return {"live": True, "category": self.categories.get(login)}
 
 
 def seed(store: Store) -> None:
@@ -61,6 +67,63 @@ def seed(store: Store) -> None:
             ],
         )
     )
+
+
+def test_wrong_category_is_never_watched():
+    """A kick streamer playing another game earns no minutes: skip them at pick time
+    and stop immediately if they switch games mid-session (else 10 min stall loop)."""
+    for platform in (Platform.KICK, Platform.TWITCH):
+        path = auth.session_path(platform)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}", encoding="utf-8")
+    tmp = Path(tempfile.mkdtemp()) / "cat.db"
+    store = Store(tmp)
+    store.upsert_campaign(
+        Campaign(
+            platform=Platform.KICK, campaign_id="cat1", name="ROTK Test", slug="return-of-the-king",
+            ends_at="2027-01-05T00:00:00Z",
+            rewards=[Reward(reward_id="cr1", name="Item", minutes_required=60)],
+            channels=[
+                Channel(platform=Platform.KICK, campaign_id="cat1", login="gta_guy", live=True, viewers=9000),
+                Channel(platform=Platform.KICK, campaign_id="cat1", login="rotk_guy", live=True, viewers=100),
+            ],
+        )
+    )
+    data = dict(DEFAULT_CONFIG)
+    data["watchlist"] = ["ROTK Test"]
+    cfg = Config(data)
+    checker = FakeChecker()
+    checker.categories["gta_guy"] = "grand-theft-auto-vi"
+    checker.categories["rotk_guy"] = "return-of-the-king"
+    engines: list[FakeEngine] = []
+
+    def factory(mode: str) -> FakeEngine:
+        e = FakeEngine(); engines.append(e); return e
+
+    now = [1000.0]
+    miner = Miner(store, cfg, checker=checker, engine_factory=factory, clock=lambda: now[0])
+
+    # pick-time: gta_guy has more viewers and would win the score, but is the wrong game
+    status = miner.tick()
+    print(f"wrong-category pick: {status.state.value} {status.channel}")
+    assert status.state is State.WATCHING and status.channel == "rotk_guy", status.channel
+    row = store.conn.execute(
+        "SELECT eligible FROM channels WHERE campaign_id='cat1' AND login='gta_guy'"
+    ).fetchone()
+    assert not row["eligible"], "wrong-game channel must be marked ineligible in the DB"
+
+    # mid-session switch: rotk_guy changes to another game -> stop at once, no cooldown
+    checker.categories["rotk_guy"] = "grand-theft-auto-vi"
+    status = miner.tick()
+    print(f"category switch mid-watch: {status.state.value}")
+    assert status.state is State.IDLE, "changing games must end the session immediately"
+    assert store.cooldown_until(Platform.KICK, "rotk_guy") is None, "not the streamer's fault"
+    row = store.conn.execute(
+        "SELECT end_reason FROM sessions ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert row["end_reason"] == "streamer changed game", row["end_reason"]
+    store.close()
+    print("  ok  test_wrong_category_is_never_watched")
 
 
 def main() -> int:
@@ -153,8 +216,17 @@ def main() -> int:
     assert status.state is State.IDLE, "unwatch must stop the running session"
     assert engines[-1].alive is not None  # engine object still usable; stop() was called
 
+    # 7b. a watch entry on another platform does not attract this miner
+    cfg.data["watchlists"] = {"kick": [], "twitch": ["Second Campaign"]}
+    cfg.data["watchlist"] = []
+    status = miner.tick()
+    print(f"tick7b state={status.state.value} (watched on twitch only)")
+    assert status.state is State.IDLE, "kick miner must not watch a twitch-only entry"
+    cfg.data["watchlists"] = {"kick": ["Second Campaign"], "twitch": []}
+
     # 8. disabling the platform stops the running session too
     cfg.data["watchlist"] = ["Second Campaign"]
+    cfg.data["watchlists"] = {"kick": [], "twitch": []}
     status = miner.tick()
     assert status.state is State.WATCHING
     cfg.data["accounts"]["kick"]["enabled"] = False
@@ -273,6 +345,7 @@ def main() -> int:
     assert st.state is State.IDLE, "a signed-out platform must not pick a channel"
     pstore.close()
 
+    test_wrong_category_is_never_watched()
     store.close()
     print("\nALL MINER TESTS PASSED")
     return 0

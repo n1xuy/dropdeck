@@ -36,7 +36,8 @@ class LiveChecker:
                 return None
         return self._kick
 
-    def is_live(self, platform: Platform, login: str) -> bool | None:
+    def channel_status(self, platform: Platform, login: str) -> dict | None:
+        """{'live': bool, 'category': game slug or None} or None when unknown."""
         if platform is Platform.KICK:
             client = self._kick_client()
             if client is None:
@@ -45,7 +46,8 @@ class LiveChecker:
                 info = parse_channel(client.channel(login), login)
             except (KickError, Exception):
                 return None
-            return bool(info["live"])
+            categories = info.get("categories") or []
+            return {"live": bool(info["live"]), "category": categories[0] if categories else None}
 
         client = self._twitch_client()
         if client is None:
@@ -58,10 +60,17 @@ class LiveChecker:
             return None
         stream = user.get("stream")
         if isinstance(stream, dict):
-            return True
+            category = ((stream.get("game") or {}).get("slug")) or None
+            return {"live": True, "category": category}
         if "stream" in user and user.get("stream") is None:
-            return False
+            return {"live": False, "category": None}
         return None
+
+    def is_live(self, platform: Platform, login: str) -> bool | None:
+        status = self.channel_status(platform, login)
+        if status is None:
+            return None
+        return bool(status["live"])
 
     def check_many(self, platform: Platform, logins: list[str]) -> dict[str, bool | None]:
         return {login: self.is_live(platform, login) for login in logins}
