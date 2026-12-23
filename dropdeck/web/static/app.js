@@ -64,6 +64,10 @@ function renderBoard(platform, accounts, miner) {
     ` data-platform="${platform}" data-enabled="${enabled}">${enabled ? "Disable" : "Enable"}</button>`);
 }
 
+function allClaimed(c) {
+  return c.rewards.length > 0 && c.rewards.every((r) => r.claimed);
+}
+
 function renderWatchedChips(platform, campaigns) {
   const watched = campaigns.filter((c) => c.platform === platform && c.watched);
   const holder = $("watched-" + platform);
@@ -71,7 +75,12 @@ function renderWatchedChips(platform, campaigns) {
     setHtml(holder, `<span class="faint">Nothing watched on ${LABELS[platform]} yet — search or browse to add one.</span>`);
     return;
   }
-  setHtml(holder, watched.map((c) => `<span class="chip watch">${fmt(c.name)}${
+  setHtml(holder, watched.map((c) => allClaimed(c)
+    ? `<span class="chip ok">${fmt(c.name)} · claimed
+    <button type="button" aria-label="Unwatch ${fmt(c.name)}" data-act="unwatch"
+            data-platform="${platform}" data-name="${fmt(c.name)}"
+            data-act-label="Unwatching">×</button></span>`
+    : `<span class="chip watch">${fmt(c.name)}${
     c.game ? ` <span class="faint">· ${fmt(c.game)}</span>` : ""}
     <button type="button" aria-label="Unwatch ${fmt(c.name)}" data-act="unwatch"
             data-platform="${platform}" data-name="${fmt(c.name)}"
@@ -94,10 +103,12 @@ function renderCampaignBrowser(platform, campaigns) {
   }
   const shown = mine.slice(0, 80);
   const rows = shown.map((c) => {
-    const button = c.watched
-      ? `<button type="button" class="btn danger" data-act="unwatch" data-platform="${platform}"
+    const button = allClaimed(c)
+      ? `<span class="chip ok">claimed</span>`
+      : c.watched
+        ? `<button type="button" class="btn danger" data-act="unwatch" data-platform="${platform}"
            data-name="${fmt(c.name)}" data-act-label="Unwatching">Unwatch</button>`
-      : `<button type="button" class="btn primary" data-act="watch" data-platform="${platform}"
+        : `<button type="button" class="btn primary" data-act="watch" data-platform="${platform}"
            data-name="${fmt(c.name)}" data-act-label="Watching">Watch</button>`;
     return `<tr>
       <td><div>${fmt(c.name)}</div><div class="faint truncate">${fmt(c.game || "—")}</div></td>
@@ -255,10 +266,16 @@ function collectSettings() {
 
 function renderSettings(state) {
   const perPlatform = state.watchlists || {};
+  const nameClaimed = (platform, name) => {
+    const key = (name || "").trim().toLowerCase();
+    return (state.campaigns || []).some((c) => c.platform === platform && allClaimed(c) &&
+      (c.name.trim().toLowerCase() === key || (c.slug || "").trim().toLowerCase() === key.replace(/[ _]+/g, "-")));
+  };
   const chips = [];
   for (const platform of PLATFORMS) {
     for (const w of (perPlatform[platform] || [])) {
-      chips.push(`<span class="chip watch"><span class="faint">${LABELS[platform]}</span> ${fmt(w)}
+      const claimed = nameClaimed(platform, w);
+      chips.push(`<span class="chip ${claimed ? "ok" : "watch"}"><span class="faint">${LABELS[platform]}</span> ${fmt(w)}${claimed ? " · claimed" : ""}
         <button type="button" aria-label="Remove ${fmt(w)} from the ${LABELS[platform]} watchlist"
                 data-act="unwatch" data-platform="${platform}" data-name="${fmt(w)}"
                 data-act-label="Unwatching">×</button></span>`);

@@ -46,8 +46,10 @@ def main() -> int:
     store = Store(tmp)
     seed(store)
 
-    # policy = ask (default) -> pending, nothing sent
+    # policy = ask -> pending, nothing sent
     data = dict(DEFAULT_CONFIG)
+    data["policies"] = {"default": {"mode": "auto", "claims": "ask",
+                                    "channel": {"mode": "auto", "pin": None}}}
     cfg_ask = Config(data)
     client = FakeClient()
     results = claim.execute(store, cfg_ask, {Platform.KICK: client})
@@ -82,6 +84,52 @@ def main() -> int:
     print(f"refusal      -> {[r['outcome'] for r in results]}")
     assert results[0]["outcome"] == "failed"
     assert not store.conn.execute("SELECT claimed_at FROM rewards WHERE reward_id='r1'").fetchone()["claimed_at"]
+
+    # auto policy: claimed without approval, and ask/never skipped by only_modes
+    store.conn.execute("UPDATE rewards SET claimed_at=NULL WHERE reward_id='r1'")
+    store.conn.commit()
+    cfg_auto = Config(dict(DEFAULT_CONFIG, policies={
+        "default": {"mode": "auto", "claims": "auto", "channel": {"mode": "auto", "pin": None}}}))
+    auto_client = FakeClient()
+    results = claim.execute(store, cfg_auto, {Platform.KICK: auto_client}, only_modes=("auto",))
+    print(f"auto policy -> {[r['outcome'] for r in results]}  sent={auto_client.calls}")
+    assert results[0]["outcome"] == "claimed" and auto_client.calls == [("c1", "r1")]
+
+    # the default policy now auto-claims (user expectation: claim ready rewards itself)
+    assert DEFAULT_CONFIG["policies"]["default"]["claims"] == "auto", DEFAULT_CONFIG["policies"]
+
+    # failed claims are recorded with the reward id and not retried during cooldown
+    store.conn.execute("UPDATE rewards SET claimed_at=NULL WHERE reward_id='r1'")
+    store.conn.commit()
+    results = claim.execute(store, cfg_auto, {Platform.KICK: FakeClient(accept=False)},
+                            only_modes=("auto",))
+    assert results[0]["outcome"] == "failed"
+    row = store.conn.execute(
+        "SELECT detail FROM decisions WHERE kind='claim_failed' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert "r1" in str(row["detail"]), row["detail"]
+    retry_client = FakeClient()
+    results = claim.execute(store, cfg_auto, {Platform.KICK: retry_client},
+                            only_modes=("auto",), retry_cooldown_s=900)
+    print("cooldown retry ->", results)
+    assert results == [] and not retry_client.calls, "failed claim retried during cooldown"
+    results = claim.execute(store, cfg_auto, {Platform.KICK: retry_client},
+                            only_modes=("auto",), approve_ask=True)
+    assert results and retry_client.calls, "manual approve must still retry"
+
+    # Twitch claims succeed on ELIGIBLE_FOR_ALL / DROP_INSTANCE_ALREADY_CLAIMED
+    from dropdeck.clients.twitch import TwitchClient
+    for status in ("ELIGIBLE_FOR_ALL", "DROP_INSTANCE_ALREADY_CLAIMED"):
+        client = TwitchClient.__new__(TwitchClient)
+        client.user_id = "123"
+        client.gql = lambda payload, st=status: [
+            {"data": {"claimDropRewards": {"status": st}}}]
+        assert client.claim("cid", "rid") is True, status
+    client = TwitchClient.__new__(TwitchClient)
+    client.user_id = "123"
+    client.gql = lambda payload: [{"data": {"claimDropRewards": {"status": "LOCKED"}}}]
+    assert client.claim("cid", "rid") is False
+    print("twitch claim statuses ok")
 
     # progress reconciliation
     fake_kick = type("K", (), {"progress": lambda self=None: {"data": [{"id": "r2", "units": 95}]}})()

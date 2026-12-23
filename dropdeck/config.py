@@ -22,7 +22,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "policies": {
         "default": {
             "mode": "ask",            # auto | ask | never
-            "claims": "ask",          # auto | ask | never
+            "claims": "auto",         # auto | ask | never
             "channel": {"mode": "auto", "pin": None},
         }
     },
@@ -63,7 +63,7 @@ def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
 @dataclass
 class Policy:
     mode: str = "ask"
-    claims: str = "ask"
+    claims: str = "auto"
     channel_mode: str = "auto"
     pin: str | None = None
 
@@ -73,7 +73,7 @@ class Policy:
         channel = data.get("channel") or {}
         return cls(
             mode=str(data.get("mode", "ask")),
-            claims=str(data.get("claims", "ask")),
+            claims=str(data.get("claims", "auto")),
             channel_mode=str(channel.get("mode", "auto")),
             pin=channel.get("pin"),
         )

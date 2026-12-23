@@ -45,7 +45,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
         do_refresh()
 
-    service = Service(store, cfg, miners, refresh=refresh)
+    def auto_claim() -> None:
+        from .actions import auto_claim as run_auto_claim
+
+        run_auto_claim(store, cfg)
+
+    service = Service(store, cfg, miners, refresh=refresh, claim=auto_claim)
     try:
         server = make_server(service, host=args.host, port=args.port)
     except OSError as exc:

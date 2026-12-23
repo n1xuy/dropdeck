@@ -85,6 +85,17 @@ def test_tick_answers_a_submitted_action():
     store.close()
 
 
+def test_auto_claim_runs_after_refresh():
+    store, cfg, miner = _fixtures()
+    calls = {"refresh": 0, "claim": 0}
+    svc = Service(store, cfg, miner, refresh=lambda: calls.__setitem__("refresh", calls["refresh"] + 1),
+                  claim=lambda: calls.__setitem__("claim", calls["claim"] + 1),
+                  tick_s=3600, refresh_s=3600, clock=lambda: 1000.0)
+    svc.step()
+    assert calls == {"refresh": 1, "claim": 1}, calls
+    store.close()
+
+
 def test_unwatch_stops_watching_on_the_next_step_not_next_tick():
     """Actions must re-tick the miner in the same step: waiting for health_tick_s (20s)
     makes unwatch/disable look like the watch keeps running."""

@@ -15,6 +15,8 @@ from typing import Protocol
 from .config import Config
 from .models import Campaign, Platform, Reward
 from .store import Store
+from .models import utcnow
+from datetime import timedelta
 
 
 class ClaimClient(Protocol):
@@ -71,6 +73,8 @@ def execute(
     only_campaign: str | None = None,
     only_reward: str | None = None,
     approve_ask: bool = False,
+    only_modes: tuple[str, ...] | None = None,
+    retry_cooldown_s: float = 0,
 ) -> list[dict]:
     """Runs the claims the policy permits. Returns one result dict per action."""
     results: list[dict] = []
@@ -78,6 +82,10 @@ def execute(
         if only_campaign and only_campaign.lower() not in action.campaign_name.lower():
             continue
         if only_reward and only_reward != action.reward_id:
+            continue
+        if only_modes is not None and action.mode not in only_modes:
+            continue
+        if retry_cooldown_s and _failed_recently(store, action, retry_cooldown_s):
             continue
 
         if action.mode == "never":
@@ -118,10 +126,21 @@ def execute(
             results.append({"action": action, "outcome": "claimed", "detail": detail})
         else:
             store.decide(action.platform, "claim_failed",
-                         {"reward": action.reward_name, "detail": detail},
+                         {"reward": action.reward_name, "reward_id": action.reward_id,
+                          "detail": detail},
                          campaign_id=action.campaign_id)
             results.append({"action": action, "outcome": "failed", "detail": detail})
     return results
+
+
+def _failed_recently(store: Store, action: ClaimAction, cooldown_s: float) -> bool:
+    since = (utcnow() - timedelta(seconds=cooldown_s)).isoformat()
+    row = store.conn.execute(
+        "SELECT 1 FROM decisions WHERE kind='claim_failed' AND platform=? AND ts >= ? "
+        "AND detail LIKE ? LIMIT 1",
+        (action.platform.value, since, f"%{action.reward_id}%"),
+    ).fetchone()
+    return row is not None
 
 
 def ready_summary(store: Store) -> list[tuple[Campaign, Reward]]:

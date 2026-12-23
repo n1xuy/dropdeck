@@ -226,8 +226,11 @@ class TwitchClient:
         )
         block = data[0] if isinstance(data, list) else data
         result = ((block or {}).get("data") or {}).get("claimDropRewards") or {}
-        status = str(result.get("status", ""))
-        return status.upper() in ("ELIGIBLE", "SUCCESS", "CLAIMED", "ALREADY_CLAIMED")
+        status = str(result.get("status", "")).upper()
+        # Twitch answers a successful claim with ELIGIBLE_FOR_ALL (and repeats with
+        # DROP_INSTANCE_ALREADY_CLAIMED); anything else is a real refusal.
+        return status in ("ELIGIBLE_FOR_ALL", "DROP_INSTANCE_ALREADY_CLAIMED",
+                          "SUCCESS", "CLAIMED", "ALREADY_CLAIMED")
 
     def whoami(self) -> str | None:
         """The signed-in username, or None when it cannot be read."""

@@ -114,6 +114,14 @@ def _claim_clients(store: Store) -> dict[Platform, Any]:
     return clients
 
 
+def auto_claim(store: Store, cfg: Config) -> list[dict]:
+    """Background claiming: only campaigns whose policy is claims=auto."""
+    return claim_mod.execute(
+        store, cfg, _claim_clients(store), approve_ask=False, only_modes=("auto",),
+        retry_cooldown_s=900,
+    )
+
+
 def _claim(store: Store, cfg: Config, payload: dict[str, Any]) -> str:
     results = claim_mod.execute(
         store, cfg, _claim_clients(store),

@@ -102,7 +102,16 @@ class KickClient:
         ms = int((time.time() - started) * 1000)
         self._audit("POST", CLAIM_URL, response.status_code, ms, campaign_id)
         if response.status_code != 200:
-            raise KickError(f"claim -> HTTP {response.status_code}: {response.text[:200]}")
+            message = f"claim -> HTTP {response.status_code}: {response.text[:200]}"
+            try:
+                data = (response.json() or {}).get("data") or {}
+                if data.get("details"):
+                    message = str(data["details"])
+                    if data.get("connect_url"):
+                        message += f" - link your account at {data['connect_url']}"
+            except Exception:
+                pass
+            raise KickError(message)
         try:
             body = response.json()
         except json.JSONDecodeError:

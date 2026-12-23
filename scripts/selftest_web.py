@@ -165,6 +165,14 @@ def test_watch_buttons_carry_platform():
         assert "data-platform=" in snippet, f"{action} must send its platform"
 
 
+def test_claimed_campaign_shows_claimed_not_watch():
+    assert "allClaimed" in APP_JS or "claimed" in APP_JS
+    js = APP_JS.index("function renderCampaignBrowser")
+    body = APP_JS[js:js + 1800]
+    assert "claimed" in body, "campaign browser must show a claimed state"
+    assert "chip ok" in body, "claimed campaign should render a claimed chip"
+
+
 def test_board_platform_toggle():
     """Each board carries a Disable/Enable button that flips accounts.<platform>.enabled."""
     assert 'data-act="set-platform"' in APP_JS, "board needs a platform toggle"

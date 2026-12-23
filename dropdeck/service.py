@@ -30,6 +30,7 @@ class Service:
         cfg: Config,
         miners: dict[Platform, Miner] | Miner,
         refresh: Callable[[], None] | None = None,
+        claim: Callable[[], object] | None = None,
         tick_s: float | None = None,
         refresh_s: float | None = None,
         clock: Callable[[], float] = time.time,
@@ -44,6 +45,7 @@ class Service:
         else:
             self.miners = {Platform(k): v for k, v in miners.items() if v is not None}
         self.refresh = refresh
+        self.claim = claim
         # Fixed intervals (tests / callers) win; otherwise read config on every step so
         # Settings changes apply live.
         self._fixed_tick = tick_s
@@ -177,6 +179,12 @@ class Service:
         except Exception as exc:  # noqa: BLE001
             self.last_error = f"refresh failed: {type(exc).__name__}: {exc}"
             self.store.decide(Platform.KICK, "refresh_failed", {"error": str(exc)})
+            return
+        if self.claim is not None:
+            try:
+                self.claim()
+            except Exception as exc:  # noqa: BLE001 - never kill the loop for a claim
+                self.last_error = f"claim failed: {type(exc).__name__}: {exc}"
 
     def _tick_miner(self) -> None:
         for miner in self.miners.values():
