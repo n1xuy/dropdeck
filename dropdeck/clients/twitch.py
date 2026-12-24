@@ -36,6 +36,7 @@ DEFAULT_HASHES = {
     "DropsPage_ClaimDropRewards": CLAIM_HASH,
     "VideoPlayerStreamInfoOverlayChannel": STREAM_INFO_HASH,
     "DirectoryPage_Game": DIRECTORY_HASH,
+    "PlaybackAccessToken": "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9",
 }
 GAME_URL = "https://www.twitch.tv/directory/category/"
 
