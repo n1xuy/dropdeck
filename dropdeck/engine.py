@@ -379,16 +379,27 @@ async def _http_runner(platform: Platform, login: str, stop: threading.Event,
     """Run the platform's pure-Python watch loop until stop is set."""
     from .http_watch import kick_watch_loop, twitch_watch_loop
 
-    if platform is Platform.KICK:
-        from .clients import KickClient
+    event = asyncio.Event()
 
-        client = KickClient()
-        await kick_watch_loop(client, login, stop, on_cycle)
-    else:
-        from .clients import TwitchClient
+    async def bridge() -> None:
+        while not stop.is_set():
+            await asyncio.sleep(0.1)
+        event.set()
 
-        client = TwitchClient()
-        await twitch_watch_loop(client, login, stop, on_cycle)
+    watcher = asyncio.create_task(bridge())
+    try:
+        if platform is Platform.KICK:
+            from .clients import KickClient
+
+            client = KickClient()
+            await kick_watch_loop(client, login, event, on_cycle)
+        else:
+            from .clients import TwitchClient
+
+            client = TwitchClient()
+            await twitch_watch_loop(client, login, event, on_cycle)
+    finally:
+        watcher.cancel()
 
 
 class HttpEngine:

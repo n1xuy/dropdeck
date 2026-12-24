@@ -311,6 +311,44 @@ def test_actions_accept_http_engine_setting():
     print("  ok  test_actions_accept_http_engine_setting")
 
 
+def test_http_runner_bridges_threading_stop_to_asyncio_event():
+    """HttpEngine passes a threading.Event; the async watch loops expect an asyncio.Event."""
+    import threading
+    from dropdeck import engine as engine_mod, http_watch
+    from dropdeck import clients as clients_mod
+    from dropdeck.models import Platform
+
+    original_loop = http_watch.twitch_watch_loop
+    original_client = clients_mod.TwitchClient
+    seen = {"ran": False, "stopped": False}
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+    async def fake_loop(client, login, stop_event, on_cycle):
+        seen["ran"] = True
+        assert isinstance(stop_event, asyncio.Event), type(stop_event)
+        await asyncio.wait_for(stop_event.wait(), timeout=2)
+        seen["stopped"] = True
+
+    http_watch.twitch_watch_loop = fake_loop
+    clients_mod.TwitchClient = FakeClient
+    stop = threading.Event()
+    marks: list[bool] = []
+    try:
+        def trigger():
+            time.sleep(0.2)
+            stop.set()
+        threading.Thread(target=trigger, daemon=True).start()
+        asyncio.run(engine_mod._http_runner(Platform.TWITCH, "streamer", stop, marks.append))
+    finally:
+        http_watch.twitch_watch_loop = original_loop
+        clients_mod.TwitchClient = original_client
+    assert seen["ran"] and seen["stopped"], seen
+    print("  ok  test_http_runner_bridges_threading_stop_to_asyncio_event")
+
+
 def main() -> int:
     test_parse_master_variants()
     test_parse_variant_segments()
@@ -323,6 +361,7 @@ def main() -> int:
     test_http_engine_unhealthy_without_cycles()
     test_http_engine_challenged_false()
     test_actions_accept_http_engine_setting()
+    test_http_runner_bridges_threading_stop_to_asyncio_event()
     print("\nALL HTTP ENGINE TESTS PASSED")
     return 0
 
