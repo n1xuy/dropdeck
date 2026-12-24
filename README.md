@@ -52,10 +52,11 @@ Options: `--port 8788`, `--no-browser`, `--host 127.0.0.1`.
 
 ## How it works
 
-- **Watching** is a real Chrome (headless, no window) playing the stream at 160p, muted.
-  Kick credits watch time from actual playback, so a browser engine is still needed.
-  Each engine run uses its own throwaway profile and re-injects the saved session's auth
-  cookies (never stale Cloudflare cookies, which cause challenges).
+- **Watching** runs a pure-Python engine by default (`engine: auto`): Twitch is earned by
+  polling the stream playlist and HEADing new media segments, Kick through Kick's viewer
+  WebSocket watch events. No browser process is started for mining (Chrome is only used
+  for sign-in and the occasional Twitch integrity token). The old headless-Chrome engine
+  is still selectable as `engine: browser` in Settings.
 - **Selection** only considers watched campaigns, filters out offline channels, verifies
   liveness again at pick time, scores live channels, and escalates cooldowns per channel
   (3 → 10 → 30 → 60 → 180 min). The last successful channel gets a preference bonus.

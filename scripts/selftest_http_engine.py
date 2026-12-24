@@ -6,8 +6,13 @@ Run: .venv\\Scripts\\python.exe scripts\\selftest_http_engine.py
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
+import tempfile
+import time
 from pathlib import Path
+
+os.environ["DROPDECK_HOME"] = tempfile.mkdtemp()
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -235,6 +240,77 @@ def test_kick_watch_loop_stops_when_channel_offline():
     print("  ok  test_kick_watch_loop_stops_when_channel_offline")
 
 
+def test_make_engine_auto_is_http():
+    from dropdeck.engine import make_engine
+    assert make_engine("auto").name == "http"
+    assert make_engine("http").name == "http"
+    assert make_engine("browser").name == "browser"
+    print("  ok  test_make_engine_auto_is_http")
+
+
+def test_http_engine_lifecycle():
+    from dropdeck import engine as engine_mod
+    from dropdeck.models import Platform
+
+    original = engine_mod._http_runner
+
+    async def fake_runner(platform, login, stop, on_cycle):
+        while not stop.is_set():
+            on_cycle(True)
+            await asyncio.sleep(0.03)
+
+    engine_mod._http_runner = fake_runner
+    try:
+        eng = engine_mod.HttpEngine(stale_after_s=0.3)
+        eng.start(Platform.TWITCH, "streamer")
+        time.sleep(0.15)
+        assert eng.healthy() is True
+        eng.stop()
+        assert eng.healthy() is False
+        assert eng.challenged() is False
+    finally:
+        engine_mod._http_runner = original
+    print("  ok  test_http_engine_lifecycle")
+
+
+def test_http_engine_unhealthy_without_cycles():
+    from dropdeck import engine as engine_mod
+    from dropdeck.models import Platform
+
+    original = engine_mod._http_runner
+
+    async def silent_runner(platform, login, stop, on_cycle):
+        while not stop.is_set():
+            await asyncio.sleep(0.02)
+
+    engine_mod._http_runner = silent_runner
+    try:
+        eng = engine_mod.HttpEngine(stale_after_s=0.15)
+        eng.start(Platform.KICK, "streamer")
+        time.sleep(0.25)
+        assert eng.healthy() is False
+        eng.stop()
+    finally:
+        engine_mod._http_runner = original
+    print("  ok  test_http_engine_unhealthy_without_cycles")
+
+
+def test_http_engine_challenged_false():
+    from dropdeck.engine import HttpEngine
+    assert HttpEngine().challenged() is False
+    print("  ok  test_http_engine_challenged_false")
+
+
+def test_actions_accept_http_engine_setting():
+    from dropdeck.actions import apply_settings
+    from dropdeck.config import Config
+    cfg = Config()
+    out = apply_settings(cfg, {"engine": "http"})
+    assert cfg.engine == "http", out
+    assert Config.load().engine == "http"
+    print("  ok  test_actions_accept_http_engine_setting")
+
+
 def main() -> int:
     test_parse_master_variants()
     test_parse_variant_segments()
@@ -242,6 +318,11 @@ def main() -> int:
     test_kick_payload_shapes()
     test_kick_watch_loop_sends_sequence()
     test_kick_watch_loop_stops_when_channel_offline()
+    test_make_engine_auto_is_http()
+    test_http_engine_lifecycle()
+    test_http_engine_unhealthy_without_cycles()
+    test_http_engine_challenged_false()
+    test_actions_accept_http_engine_setting()
     print("\nALL HTTP ENGINE TESTS PASSED")
     return 0
 

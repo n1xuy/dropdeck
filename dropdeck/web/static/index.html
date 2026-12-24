@@ -100,8 +100,9 @@
         <div class="form-grid">
           <div class="form-row"><label for="set-engine">Engine</label>
             <select id="set-engine" data-setting="engine">
-              <option value="auto">auto</option>
-              <option value="browser">browser</option>
+              <option value="auto">auto (pure Python)</option>
+              <option value="http">http (pure Python)</option>
+              <option value="browser">browser (Chrome fallback)</option>
             </select></div>
           <div class="form-row"><label for="set-health_tick_s">Miner tick (s)</label>
             <input type="number" id="set-health_tick_s" data-setting="miner.health_tick_s" min="5" max="600"></div>

@@ -26,7 +26,7 @@ INT_SETTINGS: dict[str, tuple[int, int]] = {
     "miner.unhealthy_ticks": (1, 10),
 }
 BOOL_SETTINGS = ("accounts.twitch.enabled", "accounts.kick.enabled")
-ENGINE_SETTINGS = ("auto", "browser")
+ENGINE_SETTINGS = ("auto", "browser", "http")
 
 
 def _clean(arg: Any) -> str:

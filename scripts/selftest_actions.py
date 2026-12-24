@@ -133,7 +133,7 @@ def test_settings_are_validated_and_saved():
 
 def test_settings_reject_bad_values():
     store, cfg = _fixtures()
-    for values in ({"engine": "http"}, {"miner.health_tick_s": 1},
+    for values in ({"engine": "selenium"}, {"miner.health_tick_s": 1},
                    {"miner.health_tick_s": "abc"}, {"nope": 1}):
         try:
             actions.run_action(store, cfg, {"action": "settings", "values": values})
