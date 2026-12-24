@@ -126,6 +126,12 @@ def test_index_serves_the_page():
                     "mine-kick", "mine-twitch"):
             assert f'id="{pid}"' in html, pid
         assert "<select" not in html.split("section-accounts")[0], "Mine has no dropdown"
+        assert 'rel="icon"' in html and "/logo.png" in html
+        assert 'class="brand-logo"' in html
+        req = urllib.request.Request(base + "/logo.png", headers={"Connection": "close"})
+        with urllib.request.urlopen(req) as resp:
+            assert resp.status == 200
+            assert resp.read(4) == b"\x89PNG", "logo route"
         assert 'aria-current="page"' in html
         assert "text-wrap: balance" in STYLES_CSS, "headings should balance"
         assert "tabular-nums" in STYLES_CSS, "numbers should be tabular"

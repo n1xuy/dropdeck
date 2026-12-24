@@ -20,7 +20,8 @@
     display: flex; flex-direction: column; padding: var(--pad);
     position: sticky; top: 0; height: 100dvh;
   }
-  .brand { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; margin: 4px 0 2px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; margin: 4px 0 2px; }
+  .brand-logo { width: 28px; height: 22px; object-fit: contain; }
   .brand span { color: var(--accent); }
   .who { color: var(--muted); font-size: 12px; margin-bottom: 20px; }
   .who b { color: var(--fg); font-weight: 550; }

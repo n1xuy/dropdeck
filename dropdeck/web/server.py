@@ -14,7 +14,7 @@ from typing import Any
 
 from ..actions import ACTIONS
 from ..service import Service
-from .page import APP_JS, PAGE, STYLES_CSS
+from .page import APP_JS, LOGO_PNG, PAGE, STYLES_CSS
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8787
@@ -53,6 +53,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/app.js":
             self._send(200, APP_JS.encode("utf-8"), "text/javascript; charset=utf-8")
+            return
+        if self.path in ("/logo.png", "/favicon.ico"):
+            self._send(200, LOGO_PNG, "image/png")
             return
         if self.path == "/api/state":
             self._json(200, {"ok": True, "state": self.service.snapshot()})

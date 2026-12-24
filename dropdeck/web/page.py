@@ -14,3 +14,4 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 PAGE = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
 STYLES_CSS = (STATIC_DIR / "styles.css").read_text(encoding="utf-8")
 APP_JS = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+LOGO_PNG = (STATIC_DIR / "logo.png").read_bytes()

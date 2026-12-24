@@ -1,3 +1,5 @@
+<p align="center"><img src="dropdeck/web/static/logo.png" alt="DropDeck" width="180"></p>
+
 # DropDeck
 
 A local web dashboard for farming Twitch and Kick drop campaigns: sign in, pick the
