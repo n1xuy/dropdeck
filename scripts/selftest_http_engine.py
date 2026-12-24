@@ -111,10 +111,137 @@ def test_twitch_watch_loop_heads_new_segments_once():
     print("  ok  test_twitch_watch_loop_heads_new_segments_once")
 
 
+class FakeTokenResponse:
+    status_code = 200
+
+    def json(self):
+        return {"data": {"token": "ws-token"}}
+
+
+class FakeCookie:
+    def __init__(self, name, value):
+        self.name = name
+        self.value = value
+
+
+class FakeKickInner:
+    def __init__(self):
+        import httpx
+        self.headers = {"User-Agent": "test-UA"}
+        self.cookies = httpx.Cookies({"session_token": "sess"})
+
+
+class FakeKickClient:
+    def __init__(self, offline_after: int | None = None):
+        self.inner = FakeKickInner()
+        self._client = self.inner
+        self.calls = 0
+        self.offline_after = offline_after
+
+    def channel(self, login):
+        self.calls += 1
+        if self.offline_after is not None and self.calls > self.offline_after:
+            return {"id": 123, "livestream": {"id": 456, "is_live": False}}
+        return {"id": 123, "livestream": {"id": 456, "is_live": True}}
+
+
+class FakeWS:
+    def __init__(self):
+        self.sent: list[dict] = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+    async def send(self, data):
+        import json
+        self.sent.append(json.loads(data))
+
+    async def recv(self):
+        await asyncio.sleep(0.005)
+        return '{"type":"pong"}'
+
+
+def test_kick_payload_shapes():
+    from dropdeck.http_watch import kick_watch_payloads
+    handshake, ping, event = kick_watch_payloads(123, 456)
+    assert handshake == {"type": "channel_handshake",
+                         "data": {"message": {"channelId": 123}}}
+    assert ping == {"type": "ping"}
+    assert event == {"type": "user_event", "data": {"message": {
+        "name": "tracking.user.watch.livestream",
+        "channel_id": 123, "livestream_id": 456}}}
+    print("  ok  test_kick_payload_shapes")
+
+
+def test_kick_watch_loop_sends_sequence():
+    from dropdeck import http_watch
+
+    original_get = http_watch.httpx.get
+    http_watch.httpx.get = lambda *a, **k: FakeTokenResponse()
+    try:
+        async def run() -> None:
+            ws = FakeWS()
+            client = FakeKickClient()
+            stop = asyncio.Event()
+            cycles: list[bool] = []
+            task = asyncio.create_task(http_watch.kick_watch_loop(
+                client, "streamer", stop, cycles.append,
+                watch_interval_s=0.25, step_interval_s=0.05,
+                ws_factory=lambda url, headers: ws,
+            ))
+            await asyncio.sleep(0.65)
+            stop.set()
+            await asyncio.wait_for(task, timeout=5)
+            types = [m.get("type") for m in ws.sent]
+            assert "channel_handshake" in types and "ping" in types, types
+            assert len(types) >= 2
+            events = [m for m in ws.sent if m.get("type") == "user_event"]
+            assert events, ws.sent
+            msg = events[0]["data"]["message"]
+            assert msg["channel_id"] == 123 and msg["livestream_id"] == 456
+            assert any(cycles), cycles
+
+        asyncio.run(run())
+    finally:
+        http_watch.httpx.get = original_get
+    print("  ok  test_kick_watch_loop_sends_sequence")
+
+
+def test_kick_watch_loop_stops_when_channel_offline():
+    from dropdeck import http_watch
+
+    original_get = http_watch.httpx.get
+    http_watch.httpx.get = lambda *a, **k: FakeTokenResponse()
+    try:
+        async def run() -> None:
+            ws = FakeWS()
+            client = FakeKickClient(offline_after=1)
+            stop = asyncio.Event()
+            cycles: list[bool] = []
+            await asyncio.wait_for(http_watch.kick_watch_loop(
+                client, "streamer", stop, cycles.append,
+                watch_interval_s=0.15, step_interval_s=0.05,
+                ws_factory=lambda url, headers: ws,
+            ), timeout=5)
+            assert cycles and cycles[-1] is False, cycles
+            assert not stop.is_set(), "loop must exit on its own when the channel goes offline"
+
+        asyncio.run(run())
+    finally:
+        http_watch.httpx.get = original_get
+    print("  ok  test_kick_watch_loop_stops_when_channel_offline")
+
+
 def main() -> int:
     test_parse_master_variants()
     test_parse_variant_segments()
     test_twitch_watch_loop_heads_new_segments_once()
+    test_kick_payload_shapes()
+    test_kick_watch_loop_sends_sequence()
+    test_kick_watch_loop_stops_when_channel_offline()
     print("\nALL HTTP ENGINE TESTS PASSED")
     return 0
 
