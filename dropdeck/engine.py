@@ -407,7 +407,7 @@ class HttpEngine:
 
     name = "http"
 
-    def __init__(self, stale_after_s: float = 45.0) -> None:
+    def __init__(self, stale_after_s: float = 90.0) -> None:
         self.stale_after_s = stale_after_s
         self._stop: threading.Event | None = None
         self._thread: threading.Thread | None = None
