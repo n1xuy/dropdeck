@@ -165,7 +165,8 @@ async def kick_watch_loop(client: Any, login: str, stop: asyncio.Event,
         on_cycle(False)
         return
 
-    cookie_header = "; ".join(f"{k}={v}" for k, v in client._client.cookies.items())
+    # iterate the jar: .items() raises CookieConflict when names repeat across domains
+    cookie_header = "; ".join(f"{c.name}={c.value}" for c in client._client.cookies.jar)
     ws_headers = {
         "Origin": "https://kick.com",
         "User-Agent": headers.get("User-Agent", "Mozilla/5.0"),

@@ -215,6 +215,38 @@ def test_kick_watch_loop_sends_sequence():
     print("  ok  test_kick_watch_loop_sends_sequence")
 
 
+def test_kick_watch_loop_handles_duplicate_cookie_names():
+    """Kick's session jar has duplicate __cf_bm cookies (different domains); building
+    the websocket Cookie header must not raise httpx.CookieConflict."""
+    from dropdeck import http_watch
+
+    original_get = http_watch.httpx.get
+    http_watch.httpx.get = lambda *a, **k: FakeTokenResponse()
+    try:
+        async def run() -> None:
+            ws = FakeWS()
+            client = FakeKickClient()
+            client.inner.cookies.set("__cf_bm", "a", domain=".kick.com")
+            client.inner.cookies.set("__cf_bm", "b", domain="kick.com")
+            stop = asyncio.Event()
+            cycles: list[bool] = []
+            task = asyncio.create_task(http_watch.kick_watch_loop(
+                client, "streamer", stop, cycles.append,
+                watch_interval_s=0.2, step_interval_s=0.05,
+                ws_factory=lambda url, headers: ws,
+            ))
+            await asyncio.sleep(0.4)
+            stop.set()
+            await asyncio.wait_for(task, timeout=5)
+            assert any(m.get("type") == "user_event" for m in ws.sent), ws.sent
+            assert any(cycles), cycles
+
+        asyncio.run(run())
+    finally:
+        http_watch.httpx.get = original_get
+    print("  ok  test_kick_watch_loop_handles_duplicate_cookie_names")
+
+
 def test_kick_watch_loop_stops_when_channel_offline():
     from dropdeck import http_watch
 
@@ -355,6 +387,7 @@ def main() -> int:
     test_twitch_watch_loop_heads_new_segments_once()
     test_kick_payload_shapes()
     test_kick_watch_loop_sends_sequence()
+    test_kick_watch_loop_handles_duplicate_cookie_names()
     test_kick_watch_loop_stops_when_channel_offline()
     test_make_engine_auto_is_http()
     test_http_engine_lifecycle()
