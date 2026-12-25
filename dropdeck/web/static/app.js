@@ -21,6 +21,9 @@ const I18N = {
     "theme.toLight": "Light mode",
     "refresh": "Refresh",
     "quit": "Quit DropDeck",
+    "quit.stopping": "Stopping DropDeck…",
+    "quit.stoppedTitle": "DropDeck has stopped",
+    "quit.stoppedBody": "Mining and the dashboard are closed. You can now close this tab.",
     "mine.title": "Mine board",
     "mine.lede": "The pure-Python HttpEngine mines Twitch and Kick together without playing video, with independent timers and recovery per platform. Switch to \"auto-run connected games\" or \"all games, connected first\" to skip watching campaigns one by one.",
     "mine.modeTitle": "Auto-run drops",
@@ -221,7 +224,7 @@ const I18N = {
     "notice.failed": "Action failed",
     "notice.done": "Done",
     "priority.enterName": "Enter a game or campaign name first",
-    "confirm.quit": "Quit DropDeck completely? This closes Chrome tabs, stops mining and shuts down the dashboard.",
+    "confirm.quit": "Quit DropDeck completely? This stops mining, closes any sign-in window, and shuts down the dashboard.",
   },
   zh: {
     "page.title": "DropDeck · 双平台掉落挂机",
@@ -240,6 +243,9 @@ const I18N = {
     "theme.toLight": "浅色模式",
     "refresh": "刷新数据",
     "quit": "退出 DropDeck",
+    "quit.stopping": "正在停止 DropDeck…",
+    "quit.stoppedTitle": "DropDeck 已停止",
+    "quit.stoppedBody": "挂机和看板服务已关闭，现在可以关闭此标签页。",
     "mine.title": "挂机看板",
     "mine.lede": "用纯 Python HttpEngine 免播放同时跑 Twitch 与 Kick，两个平台独立计时长、独立恢复。可切换「自动跑已连接游戏」或「跑全部游戏，已连接优先」，无需逐个关注活动。",
     "mine.modeTitle": "自动跑掉落",
@@ -440,7 +446,7 @@ const I18N = {
     "notice.failed": "操作失败",
     "notice.done": "完成",
     "priority.enterName": "请先输入游戏或活动名",
-    "confirm.quit": "确定完全退出 DropDeck 吗？这会关闭 Chrome 标签页、结束挂机并停止管理页面。",
+    "confirm.quit": "确定完全退出 DropDeck 吗？这会结束挂机、关闭登录窗口并停止管理页面。",
   },
 };
 
@@ -1098,6 +1104,36 @@ function notice(text, isError) {
   if (!isError) noticeTimer = setTimeout(() => { box.textContent = ""; }, 7000);
 }
 
+function showStopped() {
+  stopPolling();
+  document.title = t("quit.stoppedTitle");
+  document.body.innerHTML = `<main class="stopped"><div class="card">
+    <img src="/logo.png" alt="" class="stopped-logo">
+    <h1>${fmt(t("quit.stoppedTitle"))}</h1>
+    <p class="muted">${fmt(t("quit.stoppedBody"))}</p>
+  </div></main>`;
+  try { window.close(); } catch (_) {}
+}
+
+async function quitApp(button) {
+  if (button) button.disabled = true;
+  notice(t("quit.stopping"), false);
+  try {
+    const response = await fetch("/api/action", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({"action": "quit"}),
+    });
+    const body = await response.json();
+    if (!body.ok) throw new Error(body.output || body.error || t("notice.failed"));
+  } catch (err) {
+    notice(err.message || String(err), true);
+    if (button) button.disabled = false;
+    return;
+  }
+  showStopped();
+}
+
 async function act(payload, button) {
   if (button) button.disabled = true;
   try {
@@ -1147,7 +1183,7 @@ document.addEventListener("click", (event) => {
   }
   if (button.dataset.act === "quit") {
     if (!confirm(t("confirm.quit"))) return;
-    act({action: "quit"}, button);
+    quitApp(button);
     return;
   }
   const payload = {action: button.dataset.act};
@@ -1176,5 +1212,12 @@ async function poll() {
 applyLanguage("en");
 show(location.hash.replace("#", "") || "mine");
 window.addEventListener("hashchange", () => show(location.hash.replace("#", "") || "mine"));
+let pollTimer = null;
+function startPolling() {
+  if (pollTimer === null) pollTimer = setInterval(poll, 1000);
+}
+function stopPolling() {
+  if (pollTimer !== null) { clearInterval(pollTimer); pollTimer = null; }
+}
 poll();
-setInterval(poll, 1000);
+startPolling();

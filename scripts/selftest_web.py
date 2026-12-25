@@ -401,6 +401,28 @@ def test_click_launcher_checks_python_installs_and_runs():
     assert not (root / "启动DropDeck.cmd").exists(), "legacy launcher wrapper should be gone"
 
 
+def test_quit_button_stops_polling_and_attempts_to_close_page():
+    handler = APP_JS[APP_JS.index('button.dataset.act === "quit"'):]
+    assert "quitApp(" in handler[:400], "quit must use the dedicated quit path"
+    assert "async function quitApp" in APP_JS
+    for phrase in (
+        "function startPolling(",
+        "function stopPolling(",
+        "function showStopped(",
+        "clearInterval(",
+        '"action": "quit"',
+        "window.close()",
+        "quit.stoppedTitle",
+        "quit.stoppedBody",
+    ):
+        assert phrase in APP_JS, phrase
+    show = APP_JS[APP_JS.index("function showStopped("):]
+    assert "stopPolling();" in show[:1400]
+    assert "document.body.innerHTML" in show[:1400]
+    for key in ("quit.stopping", "quit.stoppedTitle", "quit.stoppedBody"):
+        assert APP_JS.count(f'"{key}":') == 2, f"{key} must exist in en and zh"
+
+
 def test_action_endpoint_saves_settings():
     service, store = _fixtures()
     service.tick()
