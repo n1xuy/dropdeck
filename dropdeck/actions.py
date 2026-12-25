@@ -42,7 +42,7 @@ CHOICE_SETTINGS = {
     "policies.default.claims": ("auto", "ask", "never"),
     "policies.default.mode": ("auto", "ask", "never"),
     "watch_mode": ("manual", "connected", "all"),
-    "ui.theme": ("macos", "classic"),
+    "ui.theme": ("light", "dark"),
 }
 ENGINE_SETTINGS = ("auto", "browser", "http")
 

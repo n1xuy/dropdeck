@@ -6,7 +6,7 @@
 <title>DropDeck · Dual-platform drop miner</title>
 <link rel="icon" type="image/png" href="/logo.png">
 <link rel="stylesheet" href="/styles.css">
-<script>document.documentElement.dataset.theme = localStorage.getItem("dropdeck-theme") || "macos";</script>
+<script>(() => { const t = localStorage.getItem("dropdeck-theme"); document.documentElement.dataset.theme = (t === "dark" || t === "classic") ? "dark" : "light"; })();</script>
 </head>
 <body>
 <div class="shell">
@@ -173,8 +173,8 @@
             </select></div>
           <div class="form-row"><label for="set-ui-theme" data-i18n="settings.theme">Theme</label>
             <select id="set-ui-theme" data-setting="ui.theme">
-              <option value="macos" data-i18n="settings.theme.macos">macOS clean (light)</option>
-              <option value="classic" data-i18n="settings.theme.classic">Classic (original dark)</option>
+              <option value="light" data-i18n="settings.theme.light">Light mode</option>
+              <option value="dark" data-i18n="settings.theme.dark">Dark mode</option>
             </select></div>
           <div class="form-row"><label for="set-guard-language" data-i18n="settings.language">Language</label>
             <select id="set-guard-language" data-setting="guard.language">

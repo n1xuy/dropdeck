@@ -18,8 +18,8 @@ const I18N = {
     "pill.kick": "Kick · Idle",
     "engine.none": "Engine —",
     "theme.toggle": "Toggle theme",
-    "theme.toClassic": "Classic theme",
-    "theme.toMacos": "macOS theme",
+    "theme.toDark": "Dark mode",
+    "theme.toLight": "Light mode",
     "refresh": "Refresh",
     "quit": "Quit DropDeck",
     "mine.title": "Mine board",
@@ -78,8 +78,8 @@ const I18N = {
     "settings.claims.auto": "Claim automatically when ready",
     "settings.claims.never": "Never claim automatically",
     "settings.theme": "Theme",
-    "settings.theme.macos": "macOS clean (light)",
-    "settings.theme.classic": "Classic (original dark)",
+    "settings.theme.light": "Light mode",
+    "settings.theme.dark": "Dark mode",
     "settings.language": "Language",
     "settings.language.en": "English",
     "settings.language.zh": "中文",
@@ -267,8 +267,8 @@ const I18N = {
     "pill.kick": "Kick · 空闲",
     "engine.none": "引擎 —",
     "theme.toggle": "切换主题",
-    "theme.toClassic": "切换经典",
-    "theme.toMacos": "切换 macOS",
+    "theme.toDark": "深色模式",
+    "theme.toLight": "浅色模式",
     "refresh": "刷新数据",
     "quit": "退出 DropDeck",
     "mine.title": "挂机看板",
@@ -327,8 +327,8 @@ const I18N = {
     "settings.claims.auto": "就绪自动领取",
     "settings.claims.never": "不自动领取",
     "settings.theme": "界面主题",
-    "settings.theme.macos": "macOS 清爽（浅色）",
-    "settings.theme.classic": "经典（深色原样）",
+    "settings.theme.light": "浅色模式",
+    "settings.theme.dark": "深色模式",
     "settings.language": "界面语言",
     "settings.language.en": "English",
     "settings.language.zh": "中文",
@@ -535,7 +535,7 @@ function applyLanguage(lang) {
   }
   const select = $("set-guard-language");
   if (select) select.value = next;
-  applyTheme(document.documentElement.dataset.theme || "macos");
+  applyTheme(document.documentElement.dataset.theme || "light");
 }
 
 const MODE_TEXT = () => ({
@@ -559,11 +559,11 @@ function setHtml(target, html) {
 }
 
 function applyTheme(theme) {
-  const value = theme === "classic" ? "classic" : "macos";
+  const value = (theme === "dark" || theme === "classic") ? "dark" : "light";
   document.documentElement.dataset.theme = value;
   try { localStorage.setItem("dropdeck-theme", value); } catch (_) {}
   const toggle = document.querySelector('[data-act="toggle-theme"]');
-  if (toggle) toggle.textContent = t(value === "macos" ? "theme.toClassic" : "theme.toMacos");
+  if (toggle) toggle.textContent = t(value === "light" ? "theme.toDark" : "theme.toLight");
   const select = $("set-ui-theme");
   if (select) select.value = value;
 }
@@ -970,7 +970,7 @@ function renderSettingsForm(settings) {
   $("set-kick-enabled").checked = !!settings.accounts.kick;
   $("set-policies-default-claims").value = settings.claims_policy || "ask";
   $("set-guard-language").value = settings.guard?.language === "zh" ? "zh" : "en";
-  applyTheme(settings.ui?.theme || document.documentElement.dataset.theme || "macos");
+  applyTheme(settings.ui?.theme || document.documentElement.dataset.theme || "light");
   settingsLoaded = true;
 }
 
@@ -1205,7 +1205,7 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (button.dataset.act === "toggle-theme") {
-    const next = document.documentElement.dataset.theme === "macos" ? "classic" : "macos";
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
     applyTheme(next);
     act({action: "settings", values: {"ui.theme": next}}, button);
     return;

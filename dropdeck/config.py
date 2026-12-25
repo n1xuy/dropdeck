@@ -13,7 +13,7 @@ from . import paths
 DEFAULT_CONFIG: dict[str, Any] = {
     "engine": "auto",  # auto | http | browser
     "ui": {
-        "theme": "macos",  # macos (clean light) | classic (original dark)
+        "theme": "light",  # light | dark
     },
     "accounts": {
         "twitch": {"enabled": True},
@@ -132,7 +132,10 @@ class Config:
         paths.ensure_dirs()
         if paths.CONFIG_PATH.exists():
             raw = yaml.safe_load(paths.CONFIG_PATH.read_text(encoding="utf-8")) or {}
-            return cls(_merge(DEFAULT_CONFIG, raw))
+            cfg = cls(_merge(DEFAULT_CONFIG, raw))
+            # Persist-in-memory migration for configs written before the light/dark rename.
+            cfg.data.setdefault("ui", {})["theme"] = cfg.ui_theme
+            return cfg
         cfg = cls()
         cfg.save()
         return cfg
@@ -278,8 +281,8 @@ class Config:
 
     @property
     def ui_theme(self) -> str:
-        theme = str((self.data.get("ui") or {}).get("theme", "macos")).strip().lower()
-        return theme if theme in ("macos", "classic") else "macos"
+        theme = str((self.data.get("ui") or {}).get("theme", "light")).strip().lower()
+        return "dark" if theme in ("dark", "classic") else "light"
 
     @property
     def game_priority(self) -> list[str]:

@@ -27,18 +27,19 @@ def test_bilingual_ui_defaults_to_english():
                    "Activity log", "Settings &amp; backup", "Claim all ready",
                    "Today's summary", "Back up now", "Test notification",
                    "Enable protection", "Daily watch limit", "Claim policy",
-                   "Theme", "Language", "Watchlist"):
+                   "Theme", "Language", "Watchlist", "Light mode", "Dark mode"):
         assert phrase in PAGE, f"missing label: {phrase}"
     assert 'data-setting="guard.language"' in PAGE
     assert 'value="en"' in PAGE and 'value="zh"' in PAGE
+    assert 'value="light"' in PAGE and 'value="dark"' in PAGE
     assert 'data-i18n=' in PAGE
     for phrase in ("挂机看板", "掉落仓库", "账号登录", "为什么没在涨", "运行日志",
                    "设置与备份", "一键领取全部", "今日小结", "一键备份", "测试桌面通知",
                    "免打扰", "每日观看上限", "领取策略", "界面主题", "切换主题",
-                   "macOS 清爽", "经典（深色原样）", "关注列表"):
+                   "浅色模式", "深色模式", "关注列表"):
         assert phrase in APP_JS, f"missing zh translation: {phrase}"
     assert 'data-act="unpin"' in APP_JS
-    assert 'html[data-theme="macos"]' in STYLES_CSS
+    assert 'html[data-theme="light"]' in STYLES_CSS
     assert "function applyTheme(" in APP_JS
     assert "function applyLanguage(" in APP_JS
     assert "const I18N = {" in APP_JS
@@ -92,19 +93,28 @@ def test_theme_setting_roundtrip():
     from dropdeck.config import Config
 
     cfg = Config()
-    assert cfg.ui_theme == "macos"
-    actions.apply_settings(cfg, {"ui.theme": "classic"})
-    assert cfg.ui_theme == "classic"
-    actions.apply_settings(cfg, {"ui.theme": "macos"})
-    assert cfg.ui_theme == "macos"
-    try:
-        actions.apply_settings(cfg, {"ui.theme": "neon"})
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("invalid theme should be rejected")
-    assert cfg.ui_theme == "macos"
+    assert cfg.ui_theme == "light"
+    actions.apply_settings(cfg, {"ui.theme": "dark"})
+    assert cfg.ui_theme == "dark"
+    actions.apply_settings(cfg, {"ui.theme": "light"})
+    assert cfg.ui_theme == "light"
+    for bad in ("macos", "classic", "neon"):
+        try:
+            actions.apply_settings(cfg, {"ui.theme": bad})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"invalid theme {bad} should be rejected")
+    assert cfg.ui_theme == "light"
     print("  ok  test_theme_setting_roundtrip")
+
+
+def test_legacy_theme_values_migrate():
+    from dropdeck.config import Config
+
+    assert Config({"ui": {"theme": "macos"}}).ui_theme == "light"
+    assert Config({"ui": {"theme": "classic"}}).ui_theme == "dark"
+    print("  ok  test_legacy_theme_values_migrate")
 
 
 def test_cdp_origin_and_cookie_domain_isolation():
