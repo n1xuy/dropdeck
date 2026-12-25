@@ -347,6 +347,16 @@ def test_launcher_parser_has_defaults():
     assert args.no_browser is False
 
 
+def test_cli_and_console_text_is_english():
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    for rel in ("dropdeck/cli.py", "dropdeck/service.py", "启动DropDeck.cmd"):
+        text = (root / rel).read_text(encoding="utf-8")
+        assert not any("\u4e00" <= ch <= "\u9fff" for ch in text), f"Chinese text left in {rel}"
+    cli_text = (root / "dropdeck/cli.py").read_text(encoding="utf-8")
+    assert "SharedBrowser" not in cli_text, "cli still references deleted browser engine"
+
+
 def test_action_endpoint_saves_settings():
     service, store = _fixtures()
     service.tick()

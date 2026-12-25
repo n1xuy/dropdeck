@@ -397,5 +397,5 @@ def run_action(store: Store, cfg: Config, payload: dict[str, Any],
     if action == "test-notify":
         from .notify import send
 
-        return "notification sent" if send("DropDeck", "通知测试成功，提醒功能正常") else "notification unavailable"
+        return "notification sent" if send("DropDeck", "Notification test successful - notifications are working") else "notification unavailable"
     raise ValueError(f"unknown action {action!r}")

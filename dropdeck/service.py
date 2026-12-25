@@ -26,9 +26,9 @@ ACTIONS_PER_TICK = 10
 BUSY_MESSAGE = "service busy - the miner is in the middle of a tick"
 
 REASON_TEXT = {
-    "quiet_hours": "处于免打扰时段，已暂停挂机",
-    "daily_limit": "已达到今日观看时长上限，已暂停挂机",
-    "all_done": "关注列表里的掉落都已领完，已自动停止",
+    "quiet_hours": "Quiet hours active - mining paused",
+    "daily_limit": "Daily watch limit reached - mining paused",
+    "all_done": "All watched drops claimed - stopped",
 }
 
 
@@ -225,7 +225,7 @@ class Service:
             self._last_decision_id = max(self._last_decision_id, int(row["id"]))
             if row["kind"] in ("engine_error", "engine_unhealthy", "engine_challenged",
                                "claim_failed", "refresh_failed"):
-                self._notify("DropDeck 需要留意", f"{row['platform']}: {row['kind']}", self.cfg)
+                self._notify("DropDeck needs attention", f"{row['platform']}: {row['kind']}", self.cfg)
 
     def _evaluate_guard(self) -> dict[str, Any]:
         self._guard_state = self.guard.evaluate(self.cfg, self.store, self.clock)
@@ -241,9 +241,9 @@ class Service:
             return
         stats = today_stats(self.store, self.clock)
         minutes = stats["watched_seconds"] // 60
-        self._notify("DropDeck 每日小结",
-                     f"观看 {minutes} 分钟 · 领取 {stats['claimed']} 个掉落 · "
-                     f"异常 {stats['errors']} 次", self.cfg)
+        self._notify("DropDeck daily summary",
+                     f"Watched {minutes} min · Claimed {stats['claimed']} drops · "
+                     f"Errors {stats['errors']}", self.cfg)
 
     def _tick_miner(self) -> None:
         was_paused = self.guard.paused_reason
@@ -257,9 +257,9 @@ class Service:
                                                            datetime.now().astimezone().date().isoformat()):
                 summary = state["summary"]
                 text = REASON_TEXT.get(reason, reason)
-                self._notify("DropDeck 已暂停",
-                             f"{text}（今日观看 {summary['watched_seconds'] // 60} 分钟，"
-                             f"领取 {summary['claimed']} 个）", self.cfg)
+                self._notify("DropDeck paused",
+                             f"{text} (watched {summary['watched_seconds'] // 60} min today, "
+                             f"claimed {summary['claimed']})", self.cfg)
             for miner in self.miners.values():
                 if miner.status.state.value == "Watching":
                     miner.stop_watching("guard:" + reason)

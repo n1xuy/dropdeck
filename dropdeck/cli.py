@@ -47,7 +47,7 @@ def _already_running(host: str, port: int) -> bool:
 def cmd_serve(args: argparse.Namespace) -> int:
     if _already_running(args.host, args.port):
         url = f"http://{args.host}:{args.port}/"
-        print(f"DropDeck 已经在运行：{url}")
+        print(f"DropDeck is already running: {url}")
         if not args.no_browser:
             try:
                 webbrowser.open(url)
@@ -89,9 +89,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
     host, port = server.server_address[:2]
     url = f"http://{host}:{port}/"
     serve_in_thread(server)
-    print("DropDeck 已启动（纯 Python HttpEngine，同时运行 Twitch 与 Kick）")
-    print(f"管理页面：{url}")
-    print("按 Ctrl+C 或在页面点击「退出」即可停止。")
+    print("DropDeck started (pure-Python HttpEngine running Twitch and Kick)")
+    print(f"Dashboard: {url}")
+    print("Press Ctrl+C or click 'Quit' in the page to stop.")
     if not args.no_browser:
         try:
             webbrowser.open(url)
@@ -112,7 +112,6 @@ def cmd_serve(args: argparse.Namespace) -> int:
         server.server_close()
         for miner in miners.values():
             stop_mining_if_needed(miner)
-        SharedBrowser.reset_instance()
         store.close()
     return 0
 
