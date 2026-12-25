@@ -118,7 +118,7 @@ def test_index_serves_the_page():
             assert f'id="section-{section}"' in html, section
         for action in ("refresh", "save-settings", "quit"):
             assert f'data-act="{action}"' in html, action
-        for action in ("watch", "unwatch", "claim", "sign_in", "sign_out"):
+        for action in ("watch", "unwatch", "unpin", "claim", "sign_in", "sign_out"):
             assert f'data-act="{action}"' in APP_JS, action  # rendered by the page script
         assert "/api/command" not in html and "/api/command" not in APP_JS
         for pid in ("board-kick", "board-twitch", "search-kick", "search-twitch",

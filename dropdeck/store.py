@@ -16,7 +16,7 @@ from typing import Any, Iterable
 from . import paths
 from .models import Campaign, Channel, Platform, Reward, utcnow
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -133,15 +133,29 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
-        cols = {row["name"] for row in self.conn.execute("PRAGMA table_info(campaigns)")}
-        if "connect_url" not in cols:
-            self.conn.execute("ALTER TABLE campaigns ADD COLUMN connect_url TEXT")
-        if "app_connected" not in cols:
-            self.conn.execute(
-                "ALTER TABLE campaigns ADD COLUMN app_connected INTEGER NOT NULL DEFAULT 1"
-            )
+        self._migrate()
         self._set_meta("schema_version", str(SCHEMA_VERSION))
         self.conn.commit()
+
+    def _migrate(self) -> None:
+        """Add columns introduced after v1 to existing databases without losing data.
+
+        Also runs after reopen(): a restored backup may predate a column, so every
+        (re)connection must guarantee the full schema before anyone queries it.
+        """
+        columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(campaigns)")}
+        for name, decl in (
+            ("connect_url", "TEXT"),
+            ("app_connected", "INTEGER NOT NULL DEFAULT 1"),
+        ):
+            if name not in columns:
+                self.conn.execute(f"ALTER TABLE campaigns ADD COLUMN {name} {decl}")
+        if "account_connected" in columns:
+            # Older builds stored the link flag under a different name: carry it over.
+            self.conn.execute(
+                "UPDATE campaigns SET app_connected = account_connected "
+                "WHERE account_connected IS NOT NULL"
+            )
 
     # ---------- plumbing ----------
 
@@ -158,6 +172,15 @@ class Store:
 
     def close(self) -> None:
         self.conn.close()
+
+    def reopen(self) -> None:
+        """Reconnect after a restore replaced the database file on disk."""
+        self.conn = sqlite3.connect(str(self.path), check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.executescript(SCHEMA)
+        self._migrate()
+        self.conn.commit()
 
     # ---------- accounts ----------
 
@@ -183,7 +206,8 @@ class Store:
             "ON CONFLICT(platform, campaign_id) DO UPDATE SET name=excluded.name, "
             "game_name=excluded.game_name, game_id=excluded.game_id, slug=excluded.slug, "
             "starts_at=excluded.starts_at, ends_at=excluded.ends_at, status=excluded.status, "
-            "updated_at=excluded.updated_at, connect_url=excluded.connect_url, "
+            "updated_at=excluded.updated_at, "
+            "connect_url=COALESCE(excluded.connect_url, campaigns.connect_url), "
             "app_connected=excluded.app_connected",
             (
                 campaign.platform.value,
@@ -284,10 +308,10 @@ class Store:
                     ends_at=row["ends_at"],
                     status=row["status"],
                     updated_at=row["updated_at"],
-                    rewards=self.rewards(platform_value, row["campaign_id"]),
-                    channels=self.channels(platform_value, row["campaign_id"]),
                     connect_url=row["connect_url"],
                     app_connected=bool(row["app_connected"]),
+                    rewards=self.rewards(platform_value, row["campaign_id"]),
+                    channels=self.channels(platform_value, row["campaign_id"]),
                 )
             )
         return out

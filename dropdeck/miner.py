@@ -62,10 +62,51 @@ class Miner:
         self.status = Status()
         self.session_id: int | None = None
         self.platform: Platform | None = None
+        self.campaign_id: str | None = None
         self.stall_restarts = 0
         self._progress_marker = (0, self.clock())
         self._challenge_until = 0.0
         self._engine_restarts = 0
+        self._heartbeat_blocked_until = 0.0
+        self.last_verified_at: float | None = None  # set by the service after a successful progress refresh
+
+    # ------------------------------------------------------------------ engine choice
+
+    def _engine_mode(self, campaign: Campaign) -> str:
+        """Auto picks the low-memory engine per platform unless disabled or on cooldown."""
+        if self.cfg.engine == "auto" and self.clock() >= self._heartbeat_blocked_until:
+            if (campaign.platform is Platform.TWITCH
+                    and bool(self.cfg.miner.get("twitch_heartbeat", True))):
+                return "twitch_heartbeat"
+            if (campaign.platform is Platform.KICK
+                    and bool(self.cfg.miner.get("kick_websocket", True))):
+                return "kick_websocket"
+        return self.cfg.engine
+
+    def _switch_to_browser(self, campaign: Campaign, channel: str,
+                           reason: str, detail: str) -> None:
+        """Fall back from Twitch heartbeat to real browser playback without dropping the session."""
+        try:
+            if self.engine is not None:
+                self.engine.stop()
+            engine = self.engine_factory(self.cfg.engine)
+            engine.start(campaign.platform, channel)
+        except Exception as exc:  # noqa: BLE001 - normal unhealthy handling takes over
+            self.engine = None
+            self.store.decide(campaign.platform, "engine_error",
+                              {"fallback": reason, "error": str(exc)},
+                              campaign_id=campaign.campaign_id)
+            return
+        self.engine = engine
+        self._unhealthy_streak = 0
+        self._engine_restarts = 0
+        self.stall_restarts = 0
+        self._progress_marker = (self.status.minutes_mined, self.clock())
+        self._heartbeat_blocked_until = self.clock() + 1800.0
+        self.status.detail = f"{engine.name} engine (心跳已回退)"
+        self.store.decide(campaign.platform, "heartbeat_fallback",
+                          {"channel": channel, "reason": reason, "detail": detail},
+                          campaign_id=campaign.campaign_id)
 
     # ------------------------------------------------------------------ selection
 
@@ -110,40 +151,50 @@ class Miner:
                 continue
             if campaign.is_expired or not campaign.has_progress_to_make:
                 continue
-            if not self.cfg.is_watched(campaign.name, campaign.slug, campaign.platform.value):
+            if not self.cfg.is_watched(campaign.name, campaign.slug,
+                                       campaign.platform.value, campaign.app_connected):
                 continue
             policy = self.cfg.policy_for(campaign.name, campaign.slug)
             if policy.mode == "never":
                 continue
             out.append(campaign)
-        out.sort(key=lambda c: (c.ends_in_hours() if c.ends_in_hours() is not None else 9e9,
-                                c.minutes_left))
+        # Connected/linked game accounts always come first, then manual picks,
+        # soonest to end, then the campaign closest to its next reward.
+        out.sort(key=self.cfg.campaign_priority)
         return out
 
     def pick(self) -> tuple[Campaign, Channel] | None:
+        skipped = 0
         for campaign in self.candidates():
             policy = self.cfg.policy_for(campaign.name, campaign.slug)
             prefer = last_mined(self.store, campaign.platform, campaign.campaign_id)
             channel, accepted, rejected = choose(campaign, self.store, policy, prefer)
+            if not channel:
+                skipped += 1
+                continue
             self.store.decide(
                 campaign.platform,
                 "select",
                 {
                     "campaign": campaign.name,
-                    "chosen": channel.login if channel else None,
+                    "chosen": channel.login,
                     "accepted": [(v.channel.login, round(v.score, 1)) for v in accepted],
                     "rejected": [(v.channel.login, v.reasons[-1]) for v in rejected],
                 },
                 campaign_id=campaign.campaign_id,
             )
-            if channel:
-                return campaign, channel
+            return campaign, channel
+        # In auto modes there can be 150+ candidates; one summary row keeps the log readable.
+        if skipped:
+            platform = self.platform_filter or Platform.KICK
+            self.store.decide(platform, "select_none", {"no_live_channel": skipped})
         return None
 
     # ------------------------------------------------------------------ lifecycle
 
     def start_watching(self, campaign: Campaign, channel: Channel) -> None:
-        expected = self.engine_factory(self.cfg.engine)
+        mode = self._engine_mode(campaign)
+        expected = self.engine_factory(mode)
         self.engine = expected
         reward = campaign.active_reward
         minutes_start = reward.minutes_mined if reward else 0
@@ -162,11 +213,13 @@ class Miner:
         self._engine_restarts = 0
         self._unhealthy_streak = 0
         self.platform = campaign.platform
+        self.campaign_id = campaign.campaign_id
+        detail = getattr(expected, "detail", None)
         self.status = Status(
             state=State.WATCHING,
             campaign=campaign.name,
             channel=channel.login,
-            detail=f"{expected.name} engine",
+            detail=detail() if callable(detail) else f"{expected.name} engine",
             minutes_mined=minutes_start,
             watching_since=self.clock(),
         )
@@ -190,6 +243,7 @@ class Miner:
                 "watch_stop",
                 {"reason": reason, "channel": self.status.channel},
             )
+        self.campaign_id = None
         self.status = Status(state=State.IDLE)
 
     # ------------------------------------------------------------------ the tick
@@ -211,8 +265,11 @@ class Miner:
         for _attempt in range(3):
             picked = self.pick()
             if not picked:
-                self.status = Status(state=State.IDLE,
-                                     detail="nothing on the watchlist needs minutes")
+                detail = {"manual": "nothing on the watchlist needs minutes",
+                          "connected": "no connected game campaign with a live channel",
+                          "all": "no active campaign with a live channel"}.get(
+                              self.cfg.watch_mode, "no active campaign needs minutes")
+                self.status = Status(state=State.IDLE, detail=detail)
                 return self.status
             campaign, channel = picked
             status = self._live_status(campaign.platform, channel.login)
@@ -252,7 +309,9 @@ class Miner:
             self.stop_watching("campaign disappeared")
             return self.status
         # 0. still wanted? unwatching (or disabling the platform) ends the session now
-        if not self.cfg.is_watched(campaign.name, campaign.slug, campaign.platform.value):
+        if not self.cfg.is_watched(campaign.name, campaign.slug,
+                                   (self.platform or campaign.platform).value,
+                                   campaign.app_connected):
             self.stop_watching("unwatched")
             return self.status
         if not self.cfg.platform_enabled(campaign.platform.value):
@@ -301,6 +360,15 @@ class Miner:
             if self._unhealthy_streak < int(self.cfg.miner.get("unhealthy_ticks", 2)):
                 return self.status       # one bad sample is usually a reload or a GC pause
             self._unhealthy_streak = 0
+            # Heartbeat relies on Twitch's private protocol: a failure means real playback,
+            # not a penalty on the channel.
+            if getattr(self.engine, "name", "") in ("twitch_heartbeat", "kick_websocket"):
+                detail = getattr(self.engine, "detail", None)
+                self._switch_to_browser(
+                    campaign, channel, "heartbeat_unhealthy",
+                    detail() if callable(detail) else "heartbeat unhealthy",
+                )
+                return self.status
             # The stream may well be fine - a crashed page, a locked profile or a killed
             # browser all look identical here. Restart the engine before blaming the channel.
             if self._engine_restarts < int(self.cfg.miner.get("restart_attempts", 1)):
@@ -326,6 +394,14 @@ class Miner:
             self.stop_watching(f"engine unhealthy (cooldown {minutes}m)")
             return self.status
 
+        if getattr(self.engine, "name", "") in ("twitch_heartbeat", "kick_websocket"):
+            detail_fn = getattr(self.engine, "detail", None)
+            if callable(detail_fn):
+                try:
+                    self.status.detail = detail_fn()
+                except Exception:  # noqa: BLE001 - status text must never break watching
+                    pass
+
         # 3. has the server moved? (progress is refreshed elsewhere; here we only detect stalls)
         reward = campaign.active_reward
         if reward is not None:
@@ -336,6 +412,23 @@ class Miner:
                 self.stall_restarts = 0
             else:
                 stalled_for = (self.clock() - marker_at) / 60.0
+                # Official progress is checked separately. If the heartbeat stops earning
+                # minutes, switch to real playback before the channel gets penalised.
+                grace = float(self.cfg.miner.get("heartbeat_grace_minutes", 2))
+                fallback_min = float(self.cfg.miner.get("heartbeat_fallback_minutes", 4))
+                verify_s = float(self.cfg.miner.get("progress_verify_s", 120))
+                verified_fresh = (self.last_verified_at is None
+                                  or self.clock() - self.last_verified_at <= verify_s + 30)
+                if (getattr(self.engine, "name", "") in ("twitch_heartbeat", "kick_websocket")
+                        and verified_fresh
+                        and self.status.watching_since is not None
+                        and self.clock() - self.status.watching_since >= grace * 60
+                        and stalled_for >= fallback_min):
+                    self._switch_to_browser(
+                        campaign, channel, "progress_stalled",
+                        f"no official progress for {stalled_for:.1f}m",
+                    )
+                    return self.status
                 limit = float(self.cfg.miner.get("stall_minutes", 10))
                 if stalled_for >= limit:
                     if self.stall_restarts < int(self.cfg.miner.get("restart_attempts", 1)):
@@ -367,7 +460,17 @@ class Miner:
         return max(0, int(self.clock() - self.status.watching_since))
 
     def _current_campaign(self, name: str) -> Campaign | None:
-        for campaign in self.store.campaigns():
+        """Resolve by platform + campaign id first: homonymous campaigns exist on both sites."""
+        campaigns = self.store.campaigns()
+        if self.platform is not None:
+            if self.campaign_id:
+                for campaign in campaigns:
+                    if campaign.platform is self.platform and campaign.campaign_id == self.campaign_id:
+                        return campaign
+            for campaign in campaigns:
+                if campaign.platform is self.platform and campaign.name == name:
+                    return campaign
+        for campaign in campaigns:
             if campaign.name == name:
                 return campaign
         return None
