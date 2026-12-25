@@ -10,7 +10,7 @@ from typing import Any
 
 from .accounts import session_present
 from .config import Config, MINER_SETTING_KEYS
-from .miner import Miner
+from .miner import Miner, State
 from .models import Campaign, Platform
 from .store import Store
 from .format import format_duration, format_span
@@ -65,7 +65,11 @@ def _miner_section(miner: Miner | None, platform: Platform) -> dict[str, Any]:
     }
 
 
-def _reward(reward) -> dict[str, Any]:
+def _reward(reward, live_age_s: float | None = None) -> dict[str, Any]:
+    if reward.is_claimed or reward.is_ready:
+        left_seconds = 0
+    else:
+        left_seconds = max(0, int(reward.minutes_left * 60 - (live_age_s or 0)))
     return {
         "id": reward.reward_id,
         "name": reward.name,
@@ -75,10 +79,20 @@ def _reward(reward) -> dict[str, Any]:
         "minutes_mined": int(reward.minutes_mined),
         "minutes_required": int(reward.minutes_required),
         "left_text": format_span(reward.minutes_left),
+        "left_seconds": left_seconds,
     }
 
 
-def _campaign(campaign: Campaign, cfg: Config) -> dict[str, Any]:
+def _campaign(campaign: Campaign, cfg: Config, live_age_s: float | None = None) -> dict[str, Any]:
+    rewards = []
+    for reward in campaign.rewards:
+        age = None
+        if live_age_s is not None:
+            if campaign.platform is Platform.KICK:
+                age = live_age_s
+            elif campaign.active_reward is not None and reward.reward_id == campaign.active_reward.reward_id:
+                age = live_age_s
+        rewards.append(_reward(reward, age))
     return {
         "platform": campaign.platform.value,
         "name": campaign.name,
@@ -87,7 +101,7 @@ def _campaign(campaign: Campaign, cfg: Config) -> dict[str, Any]:
         "pct": int(round(campaign.pct)),
         "minutes_left": int(campaign.minutes_left),
         "ends_in_hours": campaign.ends_in_hours(),
-        "rewards": [_reward(reward) for reward in campaign.rewards],
+        "rewards": rewards,
     }
 
 
@@ -131,6 +145,17 @@ def snapshot(store: Store, cfg: Config, miners: Any,
              auth: dict[str, Any] | None = None) -> dict[str, Any]:
     signed_in = {platform.value: session_present(platform) for platform in Platform}
     resolved = _normalize_miners(miners)
+    live: dict[Platform, tuple[str | None, float]] = {}
+    for platform, miner in resolved.items():
+        if miner.status.state is State.WATCHING:
+            age = miner.progress_age_s()
+            if age is not None:
+                live[platform] = (miner.status.campaign, age)
+    campaigns = []
+    for campaign in store.campaigns():
+        info = live.get(campaign.platform)
+        age = info[1] if info and info[0] == campaign.name else None
+        campaigns.append(_campaign(campaign, cfg, age))
     return {
         "accounts": _accounts(store, cfg, signed_in),
         "engine": cfg.engine,
@@ -138,7 +163,7 @@ def snapshot(store: Store, cfg: Config, miners: Any,
         "watchlists": {p.value: cfg.platform_watchlist(p.value) for p in Platform},
         "miners": {platform.value: _miner_section(resolved.get(platform), platform)
                    for platform in Platform},
-        "campaigns": [_campaign(campaign, cfg) for campaign in store.campaigns()],
+        "campaigns": campaigns,
         "decisions": _decisions(store),
         "settings": _settings(cfg),
         "auth": auth or {"platform": None, "state": "idle", "message": ""},

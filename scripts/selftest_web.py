@@ -189,6 +189,14 @@ def test_board_platform_toggle():
     assert 'disabled' in APP_JS, "board should show a disabled state"
 
 
+def test_rewards_use_live_left_seconds():
+    for fn in ("function renderWatchedRewards", "function renderInventory"):
+        idx = APP_JS.index(fn)
+        body = APP_JS[idx:idx + 1800]
+        assert "left_seconds" in body, f"{fn} must render the live countdown"
+    assert "fmtCountdown" in APP_JS
+
+
 def test_inventory_filters_to_watched_and_claimed():
     js = APP_JS.index("function renderInventory")
     body = APP_JS[js:js + 1800]

@@ -124,6 +124,14 @@ function renderCampaignBrowser(platform, campaigns) {
     <tbody>${rows}</tbody></table>`);
 }
 
+function fmtCountdown(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
 function renderNow(platform, miner) {
   if (miner.state === "Watching") {
     setHtml("now-" + platform, `<div class="now-line">
@@ -157,7 +165,7 @@ function renderWatchedRewards(platform, campaigns) {
         <td><div>${fmt(c.name)}</div><div class="faint truncate">${fmt(r.name)}</div></td>
         <td>${meter(r.pct, r.claimed)}</td>
         <td>${chip}</td>
-        <td class="num">${fmt(r.left_text)}</td>
+        <td class="num">${fmtCountdown(r.left_seconds ?? 0)}</td>
       </tr>`);
     }
   }
@@ -190,7 +198,7 @@ function renderInventory(platform, campaigns) {
       <td><div>${fmt(r.name)}</div><div class="faint truncate">${fmt(r.campaign)}</div></td>
       <td>${meter(r.pct, r.claimed)}</td>
       <td>${status}</td>
-      <td class="num">${fmt(r.left_text)}</td>
+      <td class="num">${fmtCountdown(r.left_seconds ?? 0)}</td>
       <td class="actions">${action}</td>
     </tr>`;
   });

@@ -63,6 +63,25 @@ def _fixtures(now):
     return store, cfg, miner, campaign, campaign.channels[0]
 
 
+def test_live_drop_countdown():
+    now = [1000.0]
+    store, cfg, miner, campaign, channel = _fixtures(now)
+    miner.start_watching(campaign, channel)
+    snap = state.snapshot(store, cfg, miner)
+    kick = next(c for c in snap["campaigns"] if c["platform"] == "kick")
+    r2 = next(r for r in kick["rewards"] if r["id"] == "r2")  # 90/180 mined
+    assert r2["left_seconds"] == 90 * 60
+    now[0] = 1065.0
+    snap2 = state.snapshot(store, cfg, miner)
+    kick2 = next(c for c in snap2["campaigns"] if c["platform"] == "kick")
+    r2b = next(r for r in kick2["rewards"] if r["id"] == "r2")
+    assert r2b["left_seconds"] == 90 * 60 - 65
+    r1 = next(r for r in kick2["rewards"] if r["id"] == "r1")
+    assert r1["left_seconds"] == 0
+    store.close()
+    print("  ok  test_live_drop_countdown")
+
+
 def test_snapshot_shape_and_values():
     store, cfg, miner, _c, _ch = _fixtures([1000.0])
     snap = state.snapshot(store, cfg, miner)

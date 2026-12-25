@@ -354,6 +354,12 @@ class Miner:
 
         return self.status
 
+    def progress_age_s(self) -> float | None:
+        """Seconds since the last recorded change in mined minutes, while watching."""
+        if self.status.state is not State.WATCHING:
+            return None
+        return max(0.0, self.clock() - self._progress_marker[1])
+
     def watched_seconds(self) -> int | None:
         """Seconds spent watching the current channel, or None when not watching."""
         if self.status.state is not State.WATCHING or self.status.watching_since is None:
