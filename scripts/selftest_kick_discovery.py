@@ -130,6 +130,34 @@ def main() -> int:
     print("chosen:", chosen.login if chosen else None)
     assert chosen and chosen.login == "oilrats"
 
+    class ConnectRequiredKickClient:
+        def campaigns(self):
+            return [{
+                "id": "c-rotk", "name": "ROTK X KICK December", "status": "active",
+                "category": {"id": 5, "slug": "return-of-the-king", "name": "ROTK"},
+                "channels": [],
+                "rewards": [{"id": "rw1", "name": "Kick Parachute", "required_units": 60}],
+            }]
+
+        def progress(self):
+            return {"data": [{
+                "id": "c-rotk", "name": "ROTK X KICK December",
+                "connect_url": "https://rotk.app/connections/kick",
+                "user_app_connected": False,
+                "rewards": [{"id": "rw1", "required_units": 60, "progress": 0.5, "claimed": False}],
+            }]}
+
+        def category_livestreams(self, category_id, limit=40):
+            return []
+
+        def channel(self, slug):
+            raise AssertionError("not expected with check_live=False")
+
+    conn = discover._build_kick_campaigns(ConnectRequiredKickClient(), store, check_live=False)
+    assert len(conn) == 1, conn
+    assert conn[0].connect_url == "https://rotk.app/connections/kick", conn[0].connect_url
+    assert conn[0].app_connected is False
+
     store.close()
     print("\nALL KICK DISCOVERY TESTS PASSED")
     return 0

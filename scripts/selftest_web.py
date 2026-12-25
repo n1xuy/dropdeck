@@ -197,6 +197,15 @@ def test_rewards_use_live_left_seconds():
     assert "fmtCountdown" in APP_JS
 
 
+def test_connect_required_inventory_shows_link_account():
+    js = APP_JS.index("function renderInventory")
+    body = APP_JS[js:js + 2400]
+    assert "connect_url" in body
+    assert "target=\"_blank\"" in body
+    assert "Link account" in body
+    assert 'startsWith("https://")' in APP_JS
+
+
 def test_inventory_filters_to_watched_and_claimed():
     js = APP_JS.index("function renderInventory")
     body = APP_JS[js:js + 1800]

@@ -160,7 +160,8 @@ function renderWatchedRewards(platform, campaigns) {
   for (const c of watched) {
     for (const r of c.rewards) {
       const chip = r.claimed ? '<span class="chip ok">claimed</span>'
-        : r.ready ? '<span class="chip ready">ready</span>' : "";
+        : r.ready ? (needsConnect(c) ? '<span class="chip watch">connect</span>'
+          : '<span class="chip ready">ready</span>') : "";
       rows.push(`<tr>
         <td><div>${fmt(c.name)}</div><div class="faint truncate">${fmt(r.name)}</div></td>
         <td>${meter(r.pct, r.claimed)}</td>
@@ -174,10 +175,15 @@ function renderWatchedRewards(platform, campaigns) {
     <tbody>${rows.join("")}</tbody></table>`);
 }
 
+function needsConnect(c) {
+  return !!(c.connect_url && c.app_connected === false && c.connect_url.startsWith("https://"));
+}
+
 function renderInventory(platform, campaigns) {
   const holder = $("inventory-" + platform);
   const all = campaigns.filter((c) => c.platform === platform)
-    .flatMap((c) => c.rewards.map((r) => ({...r, campaign: c.name, watched: c.watched})))
+    .flatMap((c) => c.rewards.map((r) => ({...r, campaign: c.name, watched: c.watched,
+      connect_url: c.connect_url, app_connected: c.app_connected})))
     .filter((r) => r.claimed || r.ready || r.watched);
   if (!all.length) {
     setHtml(holder, `<div class="empty">Nothing claimed and nothing watched on
@@ -189,11 +195,15 @@ function renderInventory(platform, campaigns) {
   const rows = all.map((r) => {
     const status = r.claimed ? '<span class="chip ok">claimed</span>'
       : r.ready ? '<span class="chip ready">ready</span>' : "";
-    const action = (r.ready && !r.claimed)
-      ? `<button type="button" class="btn primary" data-act="claim"
-           data-campaign="${fmt(r.campaign)}" data-reward="${fmt(r.id)}"
-           data-act-label="Claiming">Claim</button>`
-      : "";
+    let action = "";
+    if (r.ready && !r.claimed) {
+      action = needsConnect(r)
+        ? `<a class="btn primary" href="${fmt(r.connect_url)}" target="_blank"
+             rel="noopener">Link account</a>`
+        : `<button type="button" class="btn primary" data-act="claim"
+             data-campaign="${fmt(r.campaign)}" data-reward="${fmt(r.id)}"
+             data-act-label="Claiming">Claim</button>`;
+    }
     return `<tr>
       <td><div>${fmt(r.name)}</div><div class="faint truncate">${fmt(r.campaign)}</div></td>
       <td>${meter(r.pct, r.claimed)}</td>

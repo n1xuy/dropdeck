@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS campaigns (
     ends_at     TEXT,
     status      TEXT NOT NULL DEFAULT 'active',
     updated_at  TEXT NOT NULL,
+    connect_url TEXT,
+    app_connected INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY (platform, campaign_id)
 );
 
@@ -131,6 +133,13 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
+        cols = {row["name"] for row in self.conn.execute("PRAGMA table_info(campaigns)")}
+        if "connect_url" not in cols:
+            self.conn.execute("ALTER TABLE campaigns ADD COLUMN connect_url TEXT")
+        if "app_connected" not in cols:
+            self.conn.execute(
+                "ALTER TABLE campaigns ADD COLUMN app_connected INTEGER NOT NULL DEFAULT 1"
+            )
         self._set_meta("schema_version", str(SCHEMA_VERSION))
         self.conn.commit()
 
@@ -169,11 +178,13 @@ class Store:
     def upsert_campaign(self, campaign: Campaign) -> None:
         self.conn.execute(
             "INSERT INTO campaigns(platform, campaign_id, name, game_name, game_id, slug, "
-            "starts_at, ends_at, status, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) "
+            "starts_at, ends_at, status, updated_at, connect_url, app_connected) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(platform, campaign_id) DO UPDATE SET name=excluded.name, "
             "game_name=excluded.game_name, game_id=excluded.game_id, slug=excluded.slug, "
             "starts_at=excluded.starts_at, ends_at=excluded.ends_at, status=excluded.status, "
-            "updated_at=excluded.updated_at",
+            "updated_at=excluded.updated_at, connect_url=excluded.connect_url, "
+            "app_connected=excluded.app_connected",
             (
                 campaign.platform.value,
                 campaign.campaign_id,
@@ -185,6 +196,8 @@ class Store:
                 campaign.ends_at,
                 campaign.status,
                 utcnow().isoformat(),
+                campaign.connect_url,
+                1 if campaign.app_connected else 0,
             ),
         )
         for reward in campaign.rewards:
@@ -273,6 +286,8 @@ class Store:
                     updated_at=row["updated_at"],
                     rewards=self.rewards(platform_value, row["campaign_id"]),
                     channels=self.channels(platform_value, row["campaign_id"]),
+                    connect_url=row["connect_url"],
+                    app_connected=bool(row["app_connected"]),
                 )
             )
         return out

@@ -293,8 +293,17 @@ def _build_kick_campaigns(client: KickClient, store: Store, check_live: bool = T
                           cfg: Config | None = None) -> list[Campaign]:
     raw = client.campaigns()
     existing = {c.campaign_id: c for c in store.campaigns(Platform.KICK)}
+    progress_meta: dict[str, dict[str, Any]] = {}
     try:
-        progress = _kick_reward_progress(client.progress())
+        raw_progress = client.progress()
+        progress = _kick_reward_progress(raw_progress)
+        entries = raw_progress.get("data") if isinstance(raw_progress, dict) else raw_progress
+        for entry in entries if isinstance(entries, list) else []:
+            if isinstance(entry, dict) and entry.get("id"):
+                progress_meta[str(entry["id"])] = {
+                    "connect_url": entry.get("connect_url"),
+                    "app_connected": bool(entry.get("user_app_connected", True)),
+                }
     except KickError as exc:
         progress = {}
         store.decide(Platform.KICK, "progress_unavailable", {"error": str(exc)})
@@ -383,6 +392,9 @@ def _build_kick_campaigns(client: KickClient, store: Store, check_live: bool = T
                 status="active",
                 rewards=rewards,
                 channels=channels,
+                connect_url=(progress_meta.get(campaign_id, {}).get("connect_url")
+                             or campaign.get("connect_url")),
+                app_connected=progress_meta.get(campaign_id, {}).get("app_connected", True),
             )
         )
 

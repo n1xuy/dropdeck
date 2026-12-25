@@ -101,6 +101,8 @@ def _campaign(campaign: Campaign, cfg: Config, live_age_s: float | None = None) 
         "pct": int(round(campaign.pct)),
         "minutes_left": int(campaign.minutes_left),
         "ends_in_hours": campaign.ends_in_hours(),
+        "connect_url": campaign.connect_url,
+        "app_connected": bool(campaign.app_connected),
         "rewards": rewards,
     }
 

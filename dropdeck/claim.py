@@ -32,6 +32,8 @@ class ClaimAction:
     reward_name: str
     mode: str
     endpoint: str
+    connect_url: str | None = None
+    app_connected: bool = True
 
     def describe(self) -> str:
         return (f"{self.platform.label} {self.campaign_name} -> {self.reward_name} "
@@ -61,6 +63,8 @@ def pending_actions(store: Store, cfg: Config) -> list[ClaimAction]:
                     reward_name=reward.name,
                     mode=policy.claims,
                     endpoint=ENDPOINT[campaign.platform],
+                    connect_url=campaign.connect_url,
+                    app_connected=campaign.app_connected,
                 )
             )
     return actions
@@ -93,6 +97,22 @@ def execute(
                          {"reward": action.reward_name, "why": "policy=never"},
                          campaign_id=action.campaign_id)
             results.append({"action": action, "outcome": "skipped", "detail": "policy never"})
+            continue
+
+        if not action.app_connected:
+            blocked_before = store.conn.execute(
+                "SELECT 1 FROM decisions WHERE kind='claim_blocked' AND platform=? "
+                "AND detail LIKE ? LIMIT 1",
+                (action.platform.value, f"%{action.reward_id}%"),
+            ).fetchone()
+            if blocked_before is None:
+                store.decide(action.platform, "claim_blocked",
+                             {"reward": action.reward_name, "reward_id": action.reward_id,
+                              "connect_url": action.connect_url},
+                             campaign_id=action.campaign_id)
+            where = action.connect_url or "the platform's connections page"
+            results.append({"action": action, "outcome": "blocked",
+                            "detail": f"connect your account at {where}"})
             continue
 
         if action.mode == "ask" and not approve_ask:

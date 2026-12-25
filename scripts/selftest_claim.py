@@ -138,6 +138,28 @@ def main() -> int:
     print(f"progress sync -> {summary}  r2 minutes={row['minutes_mined']}")
     assert row["minutes_mined"] == 95
 
+    # connect-required campaign: auto-claim must not call the platform, record once
+    store.upsert_campaign(
+        Campaign(
+            platform=Platform.KICK, campaign_id="c2", name="ROTK X KICK December",
+            slug="rotk", connect_url="https://rotk.app/connections/kick",
+            app_connected=False,
+            rewards=[Reward(reward_id="r3", name="Kick Parachute",
+                            minutes_required=60, minutes_mined=60)],
+            channels=[],
+        )
+    )
+    conn_client = FakeClient()
+    results = claim.execute(store, cfg_auto, {Platform.KICK: conn_client},
+                            only_campaign="ROTK", only_modes=("auto",))
+    print("connect required ->", results)
+    assert results and results[0]["outcome"] == "blocked" and not conn_client.calls
+    claim.execute(store, cfg_auto, {Platform.KICK: conn_client},
+                  only_campaign="ROTK", only_modes=("auto",))
+    n = store.conn.execute(
+        "SELECT COUNT(*) FROM decisions WHERE kind='claim_blocked'").fetchone()[0]
+    assert n == 1, n
+
     store.close()
     print("\nALL CLAIM/PROGRESS TESTS PASSED")
     return 0

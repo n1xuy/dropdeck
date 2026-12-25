@@ -89,6 +89,8 @@ class Campaign:
     rewards: list[Reward] = field(default_factory=list)
     channels: list[Channel] = field(default_factory=list)
     updated_at: str | None = None
+    connect_url: str | None = None
+    app_connected: bool = True
 
     def key(self) -> str:
         return f"{self.platform.value}:{self.campaign_id}"

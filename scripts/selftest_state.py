@@ -82,6 +82,23 @@ def test_live_drop_countdown():
     print("  ok  test_live_drop_countdown")
 
 
+def test_connect_campaign_fields():
+    store, cfg, miner, _c, _ch = _fixtures([1000.0])
+    store.upsert_campaign(Campaign(
+        platform=Platform.KICK, campaign_id="rotk", name="ROTK X KICK December",
+        slug="rotk", connect_url="https://rotk.app/connections/kick",
+        app_connected=False,
+        rewards=[Reward(reward_id="rw", name="Kick Parachute", minutes_required=60)],
+        channels=[],
+    ))
+    snap = state.snapshot(store, cfg, miner)
+    c = next(c for c in snap["campaigns"] if c["name"] == "ROTK X KICK December")
+    assert c["connect_url"] == "https://rotk.app/connections/kick"
+    assert c["app_connected"] is False
+    store.close()
+    print("  ok  test_connect_campaign_fields")
+
+
 def test_snapshot_shape_and_values():
     store, cfg, miner, _c, _ch = _fixtures([1000.0])
     snap = state.snapshot(store, cfg, miner)
