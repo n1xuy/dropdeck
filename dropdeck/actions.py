@@ -6,7 +6,6 @@ work happens on the service thread (see service.py); sign_in only *starts* a bac
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from . import claim as claim_mod
@@ -15,7 +14,7 @@ from .models import Platform
 from .store import Store
 
 ACTIONS = {"watch", "unwatch", "unpin", "priority", "refresh", "claim", "settings", "sign_in", "sign_out",
-           "set-platform", "backup", "restore", "test-notify"}
+           "set-platform", "test-notify"}
 
 INT_SETTINGS: dict[str, tuple[int, int]] = {
     "miner.health_tick_s": (5, 600),
@@ -259,32 +258,6 @@ def _claim(store: Store, cfg: Config, payload: dict[str, Any]) -> str:
     )
 
 
-def _backup(payload: dict[str, Any]) -> str:
-    from . import backup
-
-    path = backup.create(str(payload.get("name") or "") or None)
-    return f"backup saved: {path.name}"
-
-
-def _restore(store: Store, cfg: Config, payload: dict[str, Any]) -> str:
-    from . import backup
-
-    name = str(payload.get("name") or "").strip()
-    if not name:
-        raise ValueError("restore needs a backup name")
-    target = backup._backup_home() / Path(name).name
-    store.close()
-    try:
-        message = backup.restore(target)
-    except Exception:
-        store.reopen()
-        raise
-    store.reopen()
-    cfg.data.clear()
-    cfg.data.update(Config.load().data)
-    return message
-
-
 # --------------------------------------------------------------------------- settings
 
 def _set_path(cfg: Config, path: str, value: Any) -> None:
@@ -426,10 +399,6 @@ def run_action(store: Store, cfg: Config, payload: dict[str, Any],
         return _sign_in(payload, auth)
     if action == "sign_out":
         return _sign_out(store, payload)
-    if action == "backup":
-        return _backup(payload)
-    if action == "restore":
-        return _restore(store, cfg, payload)
     if action == "test-notify":
         from .notify import send
 

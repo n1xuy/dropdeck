@@ -202,12 +202,9 @@ def test_kick_connected_map_and_store_migration():
     print("  ok  test_kick_connected_map_and_store_migration")
 
 
-def test_reopen_migrates_restored_old_database():
-    """Restoring a backup from before app_connected existed must not crash reopen()."""
+def test_open_migrates_old_database():
+    """Opening a database from before app_connected existed must migrate it."""
     tmp = Path(tempfile.mkdtemp())
-    store = Store(tmp / "t.db")
-    store.close()
-
     old = tmp / "old.db"
     conn = sqlite3.connect(str(old))
     conn.executescript("""
@@ -224,15 +221,13 @@ def test_reopen_migrates_restored_old_database():
     conn.commit()
     conn.close()
 
-    store = Store(tmp / "t.db")
-    store.path = old
-    store.reopen()
+    store = Store(old)
     rows = store.campaigns()
     assert len(rows) == 1 and rows[0].name == "Old Backup Drop"
     assert rows[0].app_connected is True
     assert rows[0].connect_url == "https://kick.facepunch.com"
     store.close()
-    print("  ok  test_reopen_migrates_restored_old_database")
+    print("  ok  test_open_migrates_old_database")
 
 
 def test_game_priority_order_and_actions():

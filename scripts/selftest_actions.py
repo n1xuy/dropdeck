@@ -228,6 +228,19 @@ def test_auth_flow_reports_a_failed_sign_in():
     assert flow.take_saved() is None
 
 
+def test_backup_actions_removed():
+    store, cfg = _fixtures()
+    assert "backup" not in actions.ACTIONS and "restore" not in actions.ACTIONS
+    for name in ("backup", "restore"):
+        try:
+            actions.run_action(store, cfg, {"action": name})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"{name} should be rejected")
+    store.close()
+
+
 def main() -> int:
     tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]
     for test in tests:

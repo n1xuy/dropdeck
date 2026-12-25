@@ -13,7 +13,7 @@ const I18N = {
     "nav.accounts": "Accounts",
     "nav.diagnose": "Why isn't it progressing?",
     "nav.log": "Activity log",
-    "nav.settings": "Settings & backup",
+    "nav.settings": "Settings",
     "pill.twitch": "Twitch · Idle",
     "pill.kick": "Kick · Idle",
     "engine.none": "Engine —",
@@ -47,7 +47,7 @@ const I18N = {
     "diagnose.browser": "Browser status",
     "log.title": "Activity log",
     "log.lede": "Records why each channel was selected, paused, restarted or claimed; newest first.",
-    "settings.title": "Settings & backup",
+    "settings.title": "Settings",
     "settings.lede": "Every change takes effect immediately and is saved in the local config file.",
     "settings.modeHeading": "Auto-run drops (connected games first)",
     "settings.modeHelp": "Order: <b>campaigns with a linked game account → manually watched campaigns → ending soon → closest to next reward</b>. To stop a campaign entirely in automatic modes, click \"Exclude\" on the Mine board; it goes to the exclusion list below. The × in \"Watchlist\" only removes an extra pin and does not stop automatic checks.",
@@ -103,9 +103,6 @@ const I18N = {
     "settings.twitchEnabled": "Enable Twitch",
     "settings.kickEnabled": "Enable Kick",
     "settings.saveAdvanced": "Save advanced settings",
-    "settings.backupHeading": "One-click backup & restore",
-    "settings.backupHelp": "Backup includes config, database and sign-in credentials. It is saved only on this computer in <code>%APPDATA%\\dropdeck\\backups</code>; do not share it. Restart DropDeck after restoring.",
-    "settings.backupNow": "Back up now",
     "settings.notifyTest": "Test notification",
     "settings.statusHeading": "Status",
     "mode.manual": "Watchlist only (manual)",
@@ -178,7 +175,7 @@ const I18N = {
     "check.auth.ok": "Signed in",
     "check.auth.no": "Not signed in — sign in on the Accounts page",
     "check.enabled.ok": "Enabled",
-    "check.enabled.no": "Disabled — enable it in Settings & backup",
+    "check.enabled.no": "Disabled — enable it in Settings",
     "check.watchlist.no": "No campaign needs watch time in the current mode — sign in, watch campaigns on the Mine board, or enable an automatic mode in Settings",
     "check.ready_claims": "{detail} — claim on the Inventory page",
     "check.paused": "Currently paused: {reason}",
@@ -202,9 +199,6 @@ const I18N = {
     "accounts.opening": "Opening",
     "accounts.signingOut": "Signing out",
     "landing.connecting": "Working",
-    "backup.restore": "Restore this backup",
-    "backup.restoring": "Restoring",
-    "backup.empty": "No backups yet. Click \"Back up now\" to save config, database and sign-in credentials.",
     "priority.upAria": "Move {name} up",
     "priority.downAria": "Move {name} down",
     "priority.removeAria": "Remove {name}",
@@ -250,7 +244,6 @@ const I18N = {
     "notice.failed": "Action failed",
     "notice.done": "Done",
     "priority.enterName": "Enter a game or campaign name first",
-    "confirm.restore": "Restore backup {name}? Current config, database and sign-in credentials will be overwritten. Restart DropDeck afterwards.",
     "confirm.quit": "Quit DropDeck completely? This closes Chrome tabs, stops mining and shuts down the dashboard.",
   },
   zh: {
@@ -262,7 +255,7 @@ const I18N = {
     "nav.accounts": "账号登录",
     "nav.diagnose": "为什么没在涨",
     "nav.log": "运行日志",
-    "nav.settings": "设置与备份",
+    "nav.settings": "设置",
     "pill.twitch": "Twitch · 空闲",
     "pill.kick": "Kick · 空闲",
     "engine.none": "引擎 —",
@@ -296,7 +289,7 @@ const I18N = {
     "diagnose.browser": "浏览器状态",
     "log.title": "运行日志",
     "log.lede": "记录每次选频道、暂停、重启与领取的原因，最新的在最上面。",
-    "settings.title": "设置与备份",
+    "settings.title": "设置",
     "settings.lede": "所有改动立即生效并保存在本机配置文件中。",
     "settings.modeHeading": "自动跑掉落（已连接游戏优先）",
     "settings.modeHelp": "顺序：<b>已绑定游戏账号的活动 → 手动关注的活动 → 即将结束 → 最接近下一奖励</b>。自动模式下想彻底不跑某个活动，在「挂机看板」点「排除」，它会进入下方排除名单；「关注列表」里的 × 只是取消额外固定关注，不会阻止自动检查。",
@@ -352,9 +345,6 @@ const I18N = {
     "settings.twitchEnabled": "Twitch 启用",
     "settings.kickEnabled": "Kick 启用",
     "settings.saveAdvanced": "保存高级设置",
-    "settings.backupHeading": "一键备份与还原",
-    "settings.backupHelp": "备份包含配置、数据库和登录凭据，仅保存于本机 <code>%APPDATA%\\dropdeck\\backups</code>，请勿发给他人。还原后请重启 DropDeck。",
-    "settings.backupNow": "立即备份",
     "settings.notifyTest": "测试桌面通知",
     "settings.statusHeading": "运行状态",
     "mode.manual": "仅关注列表（手动）",
@@ -400,7 +390,7 @@ const I18N = {
     "now.state.Stopped": "已停止",
     "now.state.Paused": "已暂停",
     "now.state.Error": "错误",
-    "rewards.empty": "{platform} 暂无正在刷的活动。<br>在上面选一个活动并点 <b>关注</b>，或到「设置与备份」开启自动模式。",
+    "rewards.empty": "{platform} 暂无正在刷的活动。<br>在上面选一个活动并点 <b>关注</b>，或到「设置」开启自动模式。",
     "rewards.more": "按已连接优先显示前 {shown} / {total} 个奖励",
     "rewards.colCampaign": "活动 / 奖励",
     "rewards.colProgress": "进度",
@@ -427,8 +417,8 @@ const I18N = {
     "check.auth.ok": "已登录",
     "check.auth.no": "未登录 — 请到「账号登录」完成登录",
     "check.enabled.ok": "已启用",
-    "check.enabled.no": "已被停用 — 请到「设置与备份」启用",
-    "check.watchlist.no": "当前模式下没有需要观看时长的活动 — 请先登录账号、在「挂机看板」关注活动，或到「设置与备份」开启自动模式",
+    "check.enabled.no": "已被停用 — 请到「设置」启用",
+    "check.watchlist.no": "当前模式下没有需要观看时长的活动 — 请先登录账号、在「挂机看板」关注活动，或到「设置」开启自动模式",
     "check.ready_claims": "{detail} — 请到「掉落仓库」领取",
     "check.paused": "当前暂停：{reason}",
     "diagnose.ok": "正常",
@@ -451,9 +441,6 @@ const I18N = {
     "accounts.opening": "打开中",
     "accounts.signingOut": "退出中",
     "landing.connecting": "处理中",
-    "backup.restore": "还原此备份",
-    "backup.restoring": "还原中",
-    "backup.empty": "还没有备份。点「立即备份」保存当前配置、数据库和登录凭据。",
     "priority.upAria": "上移 {name}",
     "priority.downAria": "下移 {name}",
     "priority.removeAria": "移除 {name}",
@@ -499,7 +486,6 @@ const I18N = {
     "notice.failed": "操作失败",
     "notice.done": "完成",
     "priority.enterName": "请先输入游戏或活动名",
-    "confirm.restore": "确定还原备份 {name} 吗？当前配置、数据库和登录凭据将被覆盖，之后需要重启 DropDeck。",
     "confirm.quit": "确定完全退出 DropDeck 吗？这会关闭 Chrome 标签页、结束挂机并停止管理页面。",
   },
 };
@@ -985,16 +971,6 @@ function collectSettings() {
   return values;
 }
 
-function renderBackups(backups) {
-  const list = backups || [];
-  setHtml("backup-list", list.length
-    ? `<div class="diag-list">${list.map((b) => `<div class="diag-row">
-         <span class="muted">${fmt(b.name)}</span><span class="num faint">${b.size_kb} KB</span>
-         <button type="button" class="btn danger" data-act="restore" data-name="${fmt(b.name)}"
-                 data-act-label="${t("backup.restoring")}">${t("backup.restore")}</button></div>`).join("")}</div>`
-    : `<div class="faint">${t("backup.empty")}</div>`);
-}
-
 function renderPriorityList(state) {
   const list = state.game_priority || [];
   setHtml("game-priority", list.length
@@ -1140,7 +1116,6 @@ function render(state) {
   renderSettings(state);
   renderPriorityList(state);
   renderSettingsForm(state.settings);
-  renderBackups(state.backups);
 }
 
 for (const platform of PLATFORMS) {
@@ -1219,11 +1194,6 @@ document.addEventListener("click", (event) => {
   }
   if (button.dataset.act === "set-platform") {
     act({action: "set-platform", platform: button.dataset.platform}, button);
-    return;
-  }
-  if (button.dataset.act === "restore") {
-    if (!confirm(t("confirm.restore", {name: button.dataset.name}))) return;
-    act({action: "restore", name: button.dataset.name}, button);
     return;
   }
   if (button.dataset.act === "quit") {

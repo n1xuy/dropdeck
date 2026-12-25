@@ -19,7 +19,7 @@
       <button type="button" data-go="accounts"><span class="dot"></span><span data-i18n="nav.accounts">Accounts</span></button>
       <button type="button" data-go="diagnose"><span class="dot"></span><span data-i18n="nav.diagnose">Why isn't it progressing?</span></button>
       <button type="button" data-go="log"><span class="dot"></span><span data-i18n="nav.log">Activity log</span></button>
-      <button type="button" data-go="settings"><span class="dot"></span><span data-i18n="nav.settings">Settings &amp; backup</span></button>
+      <button type="button" data-go="settings"><span class="dot"></span><span data-i18n="nav.settings">Settings</span></button>
     </nav>
     <div class="sidebar-foot">
       <span class="pill" id="pill-twitch" data-i18n="pill.twitch">Twitch · Idle</span>
@@ -113,7 +113,7 @@
     </section>
 
     <section id="section-settings" hidden>
-      <h1 data-i18n="settings.title">Settings &amp; backup</h1>
+      <h1 data-i18n="settings.title">Settings</h1>
       <p class="lede" data-i18n="settings.lede">Every change takes effect immediately and is saved in the local config file.</p>
       <div class="card">
         <h2 data-i18n="settings.modeHeading">Auto-run drops (connected games first)</h2>
@@ -226,17 +226,11 @@
         </form>
       </div>
       <div class="card">
-        <h2 data-i18n="settings.backupHeading">One-click backup &amp; restore</h2>
-        <p class="muted" data-i18n="settings.backupHelp">Backup includes config, database and sign-in credentials. It is saved only on this computer in <code>%APPDATA%\dropdeck\backups</code>; do not share it. Restart DropDeck after restoring.</p>
-        <div class="backup-actions">
-          <button type="button" class="btn primary" data-act="backup" data-act-label="Backing up" data-i18n="settings.backupNow">Back up now</button>
-          <button type="button" class="btn" data-act="test-notify" data-i18n="settings.notifyTest">Test notification</button>
-        </div>
-        <div id="backup-list" style="margin-top:12px"></div>
-      </div>
-      <div class="card">
         <h2 data-i18n="settings.statusHeading">Status</h2>
         <dl id="settings-rows" style="margin:0"></dl>
+        <div class="status-actions" style="margin-top:12px">
+          <button type="button" class="btn" data-act="test-notify" data-i18n="settings.notifyTest">Test notification</button>
+        </div>
       </div>
     </section>
   </main>

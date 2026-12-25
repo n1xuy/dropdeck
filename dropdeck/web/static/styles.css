@@ -165,7 +165,7 @@
   .diag-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 7px 0;
               border-bottom: 1px solid var(--line); font-size: 13px; }
   .diag-row:last-child { border-bottom: 0; }
-  .inventory-head, .backup-actions { display: flex; justify-content: space-between;
+  .inventory-head, .status-actions { display: flex; justify-content: space-between;
                                      align-items: center; gap: 12px; flex-wrap: wrap; }
   .auth-guide { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px;
                 padding: 10px 12px; margin-bottom: 14px; color: var(--muted); font-size: 13px; }

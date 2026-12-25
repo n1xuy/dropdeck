@@ -20,6 +20,7 @@ import tempfile
 from ctypes import wintypes
 from pathlib import Path
 
+from . import paths
 from .auth import domain_matches, save_session
 from .models import Platform
 from .store import Store
@@ -105,7 +106,6 @@ def read_cookies(profile: Path) -> list[dict[str, object]]:
     if not db.exists():
         raise FileNotFoundError(f"no Cookies database under {profile}")
     key = _aes_key(profile)
-    from .backup import _secure
 
     with tempfile.TemporaryDirectory() as tmp_str:
         tmp = Path(tmp_str) / "Cookies"
@@ -115,7 +115,7 @@ def read_cookies(profile: Path) -> list[dict[str, object]]:
             raise ProfileLocked(
                 "the profile is in use by a running app - close it and try again"
             ) from exc
-        _secure(tmp)
+        paths.secure_file(tmp)
         conn = sqlite3.connect(str(tmp))
         rows = conn.execute(
             "SELECT host_key, name, path, encrypted_value, value FROM cookies"

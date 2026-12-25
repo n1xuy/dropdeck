@@ -65,8 +65,6 @@ def load_session(platform: Platform) -> dict[str, Any] | None:
 
 def save_session(platform: Platform, data: dict[str, Any]) -> Path:
     """Persist a session atomically with user-only permissions (it holds live cookies)."""
-    from .backup import _secure
-
     paths.ensure_dirs()
     path = session_path(platform)
     data = dict(data)
@@ -75,7 +73,7 @@ def save_session(platform: Platform, data: dict[str, Any]) -> Path:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
     os.replace(tmp, path)
-    _secure(path)
+    paths.secure_file(path)
     return path
 
 

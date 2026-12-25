@@ -223,8 +223,7 @@ def _normalize_miners(miners: Any) -> dict[Platform, Miner]:
 
 def snapshot(store: Store, cfg: Config, miners: Any,
              auth: dict[str, Any] | None = None,
-             guard_state: dict[str, Any] | None = None,
-             backups: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+             guard_state: dict[str, Any] | None = None) -> dict[str, Any]:
     signed_in = {platform.value: session_present(platform) for platform in Platform}
     resolved = _normalize_miners(miners)
     paused = (guard_state or {}).get("reason") or None
@@ -255,5 +254,4 @@ def snapshot(store: Store, cfg: Config, miners: Any,
         "auth": auth or {"platform": None, "state": "idle", "message": ""},
         "guard": guard_state or {},
         "diagnostics": _diagnostics(store, cfg, resolved, paused),
-        "backups": backups if backups is not None else [],
     }

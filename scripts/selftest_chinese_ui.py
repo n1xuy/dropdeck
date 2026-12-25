@@ -24,17 +24,20 @@ def test_bilingual_ui_defaults_to_english():
     import re
     assert 'lang="en"' in PAGE
     for phrase in ("Mine board", "Inventory", "Accounts", "Why isn't it progressing?",
-                   "Activity log", "Settings &amp; backup", "Claim all ready",
-                   "Today's summary", "Back up now", "Test notification",
+                   "Activity log", "Settings", "Claim all ready",
+                   "Today's summary", "Test notification",
                    "Enable protection", "Daily watch limit", "Claim policy",
                    "Theme", "Language", "Watchlist", "Light mode", "Dark mode"):
         assert phrase in PAGE, f"missing label: {phrase}"
+    assert "Settings &amp; backup" not in PAGE
+    assert "settings.backupNow" not in PAGE
+    assert 'id="backup-list"' not in PAGE
     assert 'data-setting="guard.language"' in PAGE
     assert 'value="en"' in PAGE and 'value="zh"' in PAGE
     assert 'value="light"' in PAGE and 'value="dark"' in PAGE
     assert 'data-i18n=' in PAGE
     for phrase in ("挂机看板", "掉落仓库", "账号登录", "为什么没在涨", "运行日志",
-                   "设置与备份", "一键领取全部", "今日小结", "一键备份", "测试桌面通知",
+                   "一键领取全部", "今日小结", "测试桌面通知",
                    "免打扰", "每日观看上限", "领取策略", "界面主题", "切换主题",
                    "浅色模式", "深色模式", "关注列表"):
         assert phrase in APP_JS, f"missing zh translation: {phrase}"
@@ -135,7 +138,7 @@ def test_cdp_origin_and_cookie_domain_isolation():
 def test_launcher_and_docs_exist():
     assert (ROOT / "启动DropDeck.cmd").is_file()
     doc = (ROOT / "README_CN.md").read_text(encoding="utf-8")
-    for phrase in ("启动DropDeck.cmd", "为什么没在涨", "备份", "安全说明", "965", "490"):
+    for phrase in ("启动DropDeck.cmd", "为什么没在涨", "HttpEngine", "安全说明", "965", "490"):
         assert phrase in doc, f"missing doc section: {phrase}"
     assert STYLES_CSS
     print("  ok  test_launcher_and_docs_exist")

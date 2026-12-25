@@ -104,7 +104,8 @@ def test_snapshot_shape_and_values():
     snap = state.snapshot(store, cfg, miner)
     assert set(snap) == {"accounts", "engine", "watch_mode", "watchlist", "watchlists",
                         "excluded", "game_priority", "miners", "campaigns", "decisions",
-                        "settings", "auth", "guard", "diagnostics", "backups"}
+                        "settings", "auth", "guard", "diagnostics"}
+    assert "backups" not in snap
     kick = next(a for a in snap["accounts"] if a["platform"] == "kick")
     assert kick["username"] == "axiomten"
     assert kick["signed_in"] is True

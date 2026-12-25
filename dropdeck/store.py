@@ -138,11 +138,7 @@ class Store:
         self.conn.commit()
 
     def _migrate(self) -> None:
-        """Add columns introduced after v1 to existing databases without losing data.
-
-        Also runs after reopen(): a restored backup may predate a column, so every
-        (re)connection must guarantee the full schema before anyone queries it.
-        """
+        """Add columns introduced after v1 to existing databases without losing data."""
         columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(campaigns)")}
         for name, decl in (
             ("connect_url", "TEXT"),
@@ -172,15 +168,6 @@ class Store:
 
     def close(self) -> None:
         self.conn.close()
-
-    def reopen(self) -> None:
-        """Reconnect after a restore replaced the database file on disk."""
-        self.conn = sqlite3.connect(str(self.path), check_same_thread=False)
-        self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.executescript(SCHEMA)
-        self._migrate()
-        self.conn.commit()
 
     # ---------- accounts ----------
 

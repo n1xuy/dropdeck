@@ -174,12 +174,9 @@ class Service:
         self.refresh_snapshot()
 
     def refresh_snapshot(self) -> None:
-        from . import backup
-
         snap = ui_state.snapshot(
             self.store, self.cfg, self.miners,
             auth=self.auth.status(), guard_state=self._guard_state,
-            backups=backup.list_backups(),
         )
         with self._lock:
             self._snapshot = snap

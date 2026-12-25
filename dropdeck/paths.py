@@ -28,3 +28,22 @@ BROWSER_DIR = HOME / "browser"
 def ensure_dirs() -> None:
     for path in (HOME, LOG_DIR, SESSION_DIR, BROWSER_DIR):
         path.mkdir(parents=True, exist_ok=True)
+
+
+def secure_file(path: Path) -> None:
+    """Restrict a file to the current Windows user (no inherited access)."""
+    if os.name != "nt":  # pragma: no cover - platform specific
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+        return
+    try:
+        import subprocess
+        user = subprocess.check_output(["whoami"], text=True).strip()
+        subprocess.run(
+            ["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:F"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+        )
+    except Exception:
+        pass
