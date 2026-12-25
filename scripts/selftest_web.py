@@ -379,6 +379,27 @@ def test_cli_and_console_text_is_english():
     assert "SharedBrowser" not in cli_text, "cli still references deleted browser engine"
 
 
+def test_click_launcher_checks_python_installs_and_runs():
+    root = Path(__file__).resolve().parent.parent
+    bat = (root / "DropDeck.bat").read_text(encoding="utf-8")
+    assert bat.isascii(), "launcher must stay plain ASCII so cmd.exe parses it"
+    for phrase in (
+        'cd /d "%~dp0"',
+        "sys.version_info >= (3, 11)",
+        "py -3",
+        'if not exist ".venv\\Scripts\\python.exe"',
+        "-m venv .venv",
+        "import dropdeck, httpx, yaml, websockets, cryptography",
+        "pip install --quiet .",
+        "-m dropdeck %*",
+        "pause",
+    ):
+        assert phrase in bat, phrase
+    legacy = (root / "启动DropDeck.cmd").read_text(encoding="utf-8")
+    assert "DropDeck.bat" in legacy
+    assert "%errorlevel%" in legacy.lower()
+
+
 def test_action_endpoint_saves_settings():
     service, store = _fixtures()
     service.tick()
