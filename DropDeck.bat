@@ -3,6 +3,12 @@ setlocal
 title DropDeck - Twitch / Kick drops dashboard
 cd /d "%~dp0"
 
+set "VPY=.venv\Scripts\python.exe"
+if exist "%VPY%" (
+  "%VPY%" -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>nul
+  if not errorlevel 1 goto :deps
+)
+
 set "PYCMD="
 python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>nul && set "PYCMD=python"
 if not defined PYCMD (
@@ -15,20 +21,19 @@ if not defined PYCMD (
   exit /b 1
 )
 
-if not exist ".venv\Scripts\python.exe" (
-  echo First run: creating the local environment...
-  %PYCMD% -m venv .venv || goto :fail
-)
+echo Preparing the local environment...
+%PYCMD% -m venv .venv || goto :fail
 
-.venv\Scripts\python.exe -c "import dropdeck, httpx, yaml, websockets, cryptography" >nul 2>nul
+:deps
+"%VPY%" -c "import dropdeck, httpx, yaml, websockets, cryptography" >nul 2>nul
 if errorlevel 1 (
   echo Installing DropDeck...
-  .venv\Scripts\python.exe -m pip install --quiet --upgrade pip || goto :fail
-  .venv\Scripts\python.exe -m pip install --quiet . || goto :fail
+  "%VPY%" -m pip install --quiet --upgrade pip || goto :fail
+  "%VPY%" -m pip install --quiet . || goto :fail
 )
 
 echo Starting DropDeck... the dashboard will open in your browser.
-.venv\Scripts\python.exe -m dropdeck %*
+"%VPY%" -m dropdeck %*
 if errorlevel 1 goto :fail
 exit /b 0
 

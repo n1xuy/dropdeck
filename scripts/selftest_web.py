@@ -385,9 +385,10 @@ def test_click_launcher_checks_python_installs_and_runs():
     assert bat.isascii(), "launcher must stay plain ASCII so cmd.exe parses it"
     for phrase in (
         'cd /d "%~dp0"',
+        'set "VPY=.venv\\Scripts\\python.exe"',
+        'if exist "%VPY%"',
         "sys.version_info >= (3, 11)",
         "py -3",
-        'if not exist ".venv\\Scripts\\python.exe"',
         "-m venv .venv",
         "import dropdeck, httpx, yaml, websockets, cryptography",
         "pip install --quiet .",
@@ -395,6 +396,8 @@ def test_click_launcher_checks_python_installs_and_runs():
         "pause",
     ):
         assert phrase in bat, phrase
+    assert bat.index('if exist "%VPY%"') < bat.index('set "PYCMD="'), \
+        "an existing .venv must work before system Python is required"
     assert not (root / "启动DropDeck.cmd").exists(), "legacy launcher wrapper should be gone"
 
 
