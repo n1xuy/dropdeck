@@ -26,7 +26,35 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _already_running(host: str, port: int) -> bool:
+    """True when a DropDeck dashboard already answers on this port.
+
+    Double-clicking the desktop shortcut again must only open the existing page: starting a
+    second miner on the same database would send duplicate heartbeats and actions.
+    """
+    import json
+    import urllib.request
+
+    probe_host = "127.0.0.1" if host in ("0.0.0.0", "") else host
+    try:
+        with urllib.request.urlopen(f"http://{probe_host}:{port}/api/state", timeout=1.5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        return bool(data.get("ok") and isinstance(data.get("state"), dict))
+    except Exception:  # noqa: BLE001 - connection refused, timeout, foreign service, bad JSON
+        return False
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
+    if _already_running(args.host, args.port):
+        url = f"http://{args.host}:{args.port}/"
+        print(f"DropDeck 已经在运行：{url}")
+        if not args.no_browser:
+            try:
+                webbrowser.open(url)
+            except Exception:  # noqa: BLE001
+                pass
+        return 0
+
     from .live import LiveChecker
     from .miner import Miner, stop_mining_if_needed
     from .models import Platform
@@ -50,7 +78,19 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
         run_auto_claim(store, cfg)
 
-    service = Service(store, cfg, miners, refresh=refresh, claim=auto_claim)
+    from .shared_browser import SharedBrowser
+
+    def browser_stats():
+        return SharedBrowser.instance().stats()
+
+    def reload_active_tabs():
+        browser = SharedBrowser.instance()
+        for platform, miner in miners.items():
+            if miner.status.state.value == "Watching" and browser.has_tab(platform):
+                browser.reload_tab(platform)
+
+    service = Service(store, cfg, miners, refresh=refresh, claim=auto_claim,
+                      browser_stats=browser_stats, reload_tabs=reload_active_tabs)
     try:
         server = make_server(service, host=args.host, port=args.port)
     except OSError as exc:
@@ -61,8 +101,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
     host, port = server.server_address[:2]
     url = f"http://{host}:{port}/"
     serve_in_thread(server)
-    print(f"DropDeck dashboard: {url}")
-    print("Press Ctrl+C to stop. The miner runs in this process.")
+    print("DropDeck 已启动（默认 Twitch / Kick 双平台免播放心跳，异常自动回退真播）")
+    print(f"管理页面：{url}")
+    print("按 Ctrl+C 或在页面点击「退出」即可停止。")
     if not args.no_browser:
         try:
             webbrowser.open(url)
@@ -83,6 +124,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         server.server_close()
         for miner in miners.values():
             stop_mining_if_needed(miner)
+        SharedBrowser.reset_instance()
         store.close()
     return 0
 
@@ -95,6 +137,13 @@ def _load():
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Chinese console lines must not crash on Western Windows code pages (cp1252).
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     parser = build_parser()
     args = parser.parse_args(argv)
     return int(cmd_serve(args) or 0)

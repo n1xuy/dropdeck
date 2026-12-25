@@ -10,6 +10,7 @@ from typing import Any
 
 from .accounts import session_present
 from .config import Config, MINER_SETTING_KEYS
+from .guard import today_stats
 from .miner import Miner, State
 from .models import Campaign, Platform
 from .store import Store
@@ -97,7 +98,9 @@ def _campaign(campaign: Campaign, cfg: Config, live_age_s: float | None = None) 
         "platform": campaign.platform.value,
         "name": campaign.name,
         "game": campaign.game_name,
-        "watched": bool(cfg.is_watched(campaign.name, campaign.slug, campaign.platform.value)),
+        "watched": bool(cfg.is_watched(campaign.name, campaign.slug,
+                                       campaign.platform.value, campaign.app_connected)),
+        "connected": campaign.app_connected,
         "pct": int(round(campaign.pct)),
         "minutes_left": int(campaign.minutes_left),
         "ends_in_hours": campaign.ends_in_hours(),
@@ -120,13 +123,88 @@ def _decisions(store: Store) -> list[dict[str, Any]]:
 
 
 def _settings(cfg: Config) -> dict[str, Any]:
+    guard = cfg.guard
     return {
         "engine": cfg.engine,
+        "watch_mode": cfg.watch_mode,
+        "ui": {"theme": cfg.ui_theme},
         "accounts": {
             "twitch": cfg.platform_enabled("twitch"),
             "kick": cfg.platform_enabled("kick"),
         },
         "miner": {key: cfg.miner.get(key) for key in MINER_SETTING_KEYS},
+        "guard": {key: guard.get(key) for key in (
+            "enabled", "quiet_start", "quiet_end", "daily_minutes_limit",
+            "stop_when_all_claimed", "tab_reload_minutes", "memory_limit_mib",
+            "notifications", "language",
+        )},
+        "claims_policy": cfg.claims_policy,
+    }
+
+
+def _diagnostics(store: Store, cfg: Config, resolved: dict[Platform, Miner],
+                 paused_reason: str | None) -> dict[str, Any]:
+    """Plain-language checks that explain why progress is (or isn't) moving."""
+    checks: list[dict[str, Any]] = []
+    campaigns = store.campaigns()
+    watchlist = cfg.watchlist
+    signed_in = {p.value: session_present(p) for p in Platform}
+    for platform in Platform:
+        key = platform.value
+        checks.append({
+            "code": "auth", "platform": key, "ok": signed_in[key],
+            "detail": "signed in" if signed_in[key] else "not signed in",
+        })
+        checks.append({
+            "code": "enabled", "platform": key, "ok": cfg.platform_enabled(key),
+            "detail": "enabled" if cfg.platform_enabled(key) else "disabled",
+        })
+    watched = [c for c in campaigns if cfg.is_watched(c.name, c.slug, c.platform.value,
+                                                      c.app_connected)]
+    active = [c for c in watched if not c.is_expired and c.has_progress_to_make]
+    connected = sum(1 for c in active if c.app_connected is True)
+    mode_text = {"manual": "manual", "connected": "connected games",
+                 "all": "all games (connected first)"}.get(cfg.watch_mode, cfg.watch_mode)
+    checks.append({
+        "code": "watchlist", "ok": bool(active),
+        "detail": (f"{len(active)} active campaign(s) in {mode_text} "
+                   f"({connected} connected, priority: {', '.join(cfg.game_priority) or 'ending soon'})") if active
+                  else "no active watched campaign needs minutes",
+    })
+    ending_soon = [c for c in active if c.ends_in_hours() is not None and c.ends_in_hours() <= 24]
+    if ending_soon:
+        checks.append({
+            "code": "ending_soon", "ok": True,
+            "detail": f"{len(ending_soon)} active campaign(s) end within 24h",
+        })
+    ready = sum(len(c.ready_rewards) for c in watched)
+    if ready:
+        checks.append({"code": "ready_claims", "ok": False,
+                       "detail": f"{ready} reward(s) ready to claim"})
+    for platform, miner in resolved.items():
+        if miner.status.detail:
+            checks.append({
+                "code": "miner_detail", "platform": platform.value,
+                "ok": miner.status.state.value == "Watching",
+                "detail": miner.status.detail,
+            })
+    if paused_reason:
+        checks.append({"code": "paused", "ok": False, "detail": paused_reason})
+    recent_errors = [
+        {"ts": str(r["ts"])[11:19], "platform": r["platform"], "kind": r["kind"],
+         "detail": str(r["detail"])[:160]}
+        for r in store.conn.execute(
+            "SELECT ts, platform, kind, detail FROM decisions WHERE kind IN "
+            "('engine_error','engine_unhealthy','refresh_failed','tick_error','stall_abandon',"
+            "'engine_challenged','claim_failed','heartbeat_fallback') ORDER BY id DESC LIMIT 8"
+        ).fetchall()
+    ]
+    return {
+        "checks": checks,
+        "recent_errors": recent_errors,
+        "ready_claims": ready,
+        "paused_reason": paused_reason or "",
+        "today": today_stats(store),
     }
 
 
@@ -144,9 +222,12 @@ def _normalize_miners(miners: Any) -> dict[Platform, Miner]:
 
 
 def snapshot(store: Store, cfg: Config, miners: Any,
-             auth: dict[str, Any] | None = None) -> dict[str, Any]:
+             auth: dict[str, Any] | None = None,
+             guard_state: dict[str, Any] | None = None,
+             backups: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     signed_in = {platform.value: session_present(platform) for platform in Platform}
     resolved = _normalize_miners(miners)
+    paused = (guard_state or {}).get("reason") or None
     live: dict[Platform, tuple[str | None, float]] = {}
     for platform, miner in resolved.items():
         if miner.status.state is State.WATCHING:
@@ -163,10 +244,16 @@ def snapshot(store: Store, cfg: Config, miners: Any,
         "engine": cfg.engine,
         "watchlist": list(cfg.watchlist),
         "watchlists": {p.value: cfg.platform_watchlist(p.value) for p in Platform},
+        "excluded": list(cfg.excluded),
+        "game_priority": list(cfg.game_priority),
+        "watch_mode": cfg.watch_mode,
         "miners": {platform.value: _miner_section(resolved.get(platform), platform)
                    for platform in Platform},
         "campaigns": campaigns,
         "decisions": _decisions(store),
         "settings": _settings(cfg),
         "auth": auth or {"platform": None, "state": "idle", "message": ""},
+        "guard": guard_state or {},
+        "diagnostics": _diagnostics(store, cfg, resolved, paused),
+        "backups": backups if backups is not None else [],
     }

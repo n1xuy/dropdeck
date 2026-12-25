@@ -20,7 +20,7 @@ import tempfile
 from ctypes import wintypes
 from pathlib import Path
 
-from .auth import save_session
+from .auth import domain_matches, save_session
 from .models import Platform
 from .store import Store
 
@@ -105,23 +105,22 @@ def read_cookies(profile: Path) -> list[dict[str, object]]:
     if not db.exists():
         raise FileNotFoundError(f"no Cookies database under {profile}")
     key = _aes_key(profile)
-    tmp_dir = Path(tempfile.mkdtemp())
-    tmp = tmp_dir / "Cookies"
-    try:
-        shutil.copy2(db, tmp)
-    except PermissionError as exc:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
-        raise ProfileLocked(
-            "the profile is in use by a running app - close it and try again"
-        ) from exc
-    try:
+    from .backup import _secure
+
+    with tempfile.TemporaryDirectory() as tmp_str:
+        tmp = Path(tmp_str) / "Cookies"
+        try:
+            shutil.copy2(db, tmp)
+        except PermissionError as exc:
+            raise ProfileLocked(
+                "the profile is in use by a running app - close it and try again"
+            ) from exc
+        _secure(tmp)
         conn = sqlite3.connect(str(tmp))
         rows = conn.execute(
             "SELECT host_key, name, path, encrypted_value, value FROM cookies"
         ).fetchall()
         conn.close()
-    finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
 
     out: list[dict[str, object]] = []
     for host, name, path, encrypted, plain in rows:
@@ -140,11 +139,10 @@ def domain_for(platform: Platform) -> str:
 
 
 def session_cookies(profile: Path, platform: Platform) -> list[dict[str, object]]:
-    wanted = domain_for(platform)
     cookies = []
     for cookie in read_cookies(profile):
         host = str(cookie["host"])
-        if wanted not in host:
+        if not domain_matches(platform, host):
             continue
         cookies.append({
             "name": cookie["name"], "value": cookie["value"], "domain": host,

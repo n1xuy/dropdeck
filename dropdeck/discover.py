@@ -159,6 +159,31 @@ def _build_twitch_campaigns(client: TwitchClient, store: Store,
     progress_map, claimed_benefits, earned = _twitch_progress(inventory)
     existing = {campaign.campaign_id: campaign for campaign in store.campaigns(Platform.TWITCH)}
 
+    # In automatic watch modes there can be 150+ active campaigns. Discover live channels
+    # only for the top priority ones per refresh (connected first, then soonest to end) so
+    # refreshes stay fast; the rest reuse their last known channels.
+    auto_limit = 30 if cfg.watch_mode != "manual" else None
+    if auto_limit is not None:
+        priority: list[tuple[int, int, int, float, str]] = []
+        for base in base_campaigns:
+            cid = str(base["id"])
+            detail = cache.get(cid) or {}
+            name = str(detail.get("name") or base.get("name") or cid)
+            game = detail.get("game") or base.get("game") or {}
+            connected = bool((base.get("self") or {}).get("isAccountConnected"))
+            if not cfg.is_watched(name, game.get("slug"), Platform.TWITCH.value, connected):
+                continue
+            manual = cfg._matches_entries(cfg.platform_watchlist(Platform.TWITCH.value),
+                                          name, game.get("slug"), Platform.TWITCH.value)
+            ends = parse_ts(base.get("endAt") or detail.get("endAt"))
+            priority.append((0 if connected else 1, 0 if manual else 1,
+                             0 if cid not in existing else 1,
+                             ends.timestamp() if ends else 9e12, cid))
+        priority.sort()
+        discover_ids = {cid for *_, cid in priority[:auto_limit]}
+    else:
+        discover_ids = None
+
     out: list[Campaign] = []
     for base in base_campaigns:
         campaign_id = str(base["id"])
@@ -211,7 +236,9 @@ def _build_twitch_campaigns(client: TwitchClient, store: Store,
         if not rewards:
             continue  # nothing watchable (e.g. a sub-only badge campaign)
 
-        watched = cfg.is_watched(name, game.get("slug"), Platform.TWITCH.value)
+        connected = bool((base.get("self") or {}).get("isAccountConnected"))
+        wanted = cfg.is_watched(name, game.get("slug"), Platform.TWITCH.value, connected)
+        watched = wanted and (discover_ids is None or campaign_id in discover_ids)
         prior = existing.get(campaign_id)
         if watched:
             channels = _twitch_channels(client, campaign_id, detail)
@@ -232,6 +259,8 @@ def _build_twitch_campaigns(client: TwitchClient, store: Store,
             status="active",
             rewards=rewards,
             channels=channels,
+            app_connected=connected,
+            connect_url=base.get("accountLinkURL"),
         )
         store.upsert_campaign(campaign)
         out.append(campaign)
@@ -289,14 +318,31 @@ def _kick_reward_progress(progress_payload: Any) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _kick_connected_map(progress_payload: Any) -> dict[str, bool]:
+    """campaign id -> user_app_connected from Kick's /drops/progress response."""
+    out: dict[str, bool] = {}
+    data = progress_payload.get("data") if isinstance(progress_payload, dict) else progress_payload
+    if not isinstance(data, list):
+        return out
+    for campaign in data:
+        if not isinstance(campaign, dict) or not campaign.get("id"):
+            continue
+        flag = campaign.get("user_app_connected")
+        if isinstance(flag, bool):
+            out[str(campaign["id"])] = flag
+    return out
+
+
 def _build_kick_campaigns(client: KickClient, store: Store, check_live: bool = True,
                           cfg: Config | None = None) -> list[Campaign]:
     raw = client.campaigns()
     existing = {c.campaign_id: c for c in store.campaigns(Platform.KICK)}
     progress_meta: dict[str, dict[str, Any]] = {}
+    connected_map: dict[str, bool] = {}
     try:
         raw_progress = client.progress()
         progress = _kick_reward_progress(raw_progress)
+        connected_map = _kick_connected_map(raw_progress)
         entries = raw_progress.get("data") if isinstance(raw_progress, dict) else raw_progress
         for entry in entries if isinstance(entries, list) else []:
             if isinstance(entry, dict) and entry.get("id"):
@@ -307,6 +353,15 @@ def _build_kick_campaigns(client: KickClient, store: Store, check_live: bool = T
     except KickError as exc:
         progress = {}
         store.decide(Platform.KICK, "progress_unavailable", {"error": str(exc)})
+
+    # Some game providers share one connect_url across campaigns. If Kick confirmed a link
+    # for one campaign of that provider, treat the sibling campaigns as linked too.
+    connected_by_url: dict[str, bool] = {}
+    for campaign in raw:
+        cid = str(campaign.get("id") or "")
+        url = campaign.get("connect_url")
+        if url and cid in connected_map:
+            connected_by_url[str(url)] = connected_map[cid]
 
     out: list[Campaign] = []
     for campaign in raw:
@@ -335,7 +390,15 @@ def _build_kick_campaigns(client: KickClient, store: Store, check_live: bool = T
             continue
 
         name = str(campaign.get("name") or campaign_id)
-        watched = cfg is None or cfg.is_watched(name, category.get("slug"), Platform.KICK.value)
+        url = campaign.get("connect_url")
+        connected = connected_map.get(campaign_id)
+        if connected is None:
+            # No connect_url means the campaign needs no external game account at all.
+            connected = True if not url else connected_by_url.get(str(url))
+        if connected is None:
+            connected = progress_meta.get(campaign_id, {}).get("app_connected", True)
+        watched = cfg is None or cfg.is_watched(name, category.get("slug"),
+                                                Platform.KICK.value, connected)
         channels: list[Channel] = []
         for channel in campaign.get("channels") or []:
             login = channel.get("slug") or ((channel.get("user") or {}).get("username"))
@@ -394,7 +457,7 @@ def _build_kick_campaigns(client: KickClient, store: Store, check_live: bool = T
                 channels=channels,
                 connect_url=(progress_meta.get(campaign_id, {}).get("connect_url")
                              or campaign.get("connect_url")),
-                app_connected=progress_meta.get(campaign_id, {}).get("app_connected", True),
+                app_connected=bool(connected),
             )
         )
 
@@ -410,27 +473,51 @@ def _build_kick_campaigns(client: KickClient, store: Store, check_live: bool = T
 def _refresh_kick_liveness(client: KickClient, campaigns: list[Campaign],
                            limit: int = 30, workers: int = 8,
                            cfg: Config | None = None) -> None:
-    """Check live state for channels of the campaigns, in parallel.
+    """Check live state for channels of the watched campaigns, in parallel.
 
-    The budget is per campaign: one campaign with 60 channels must not consume the
-    whole check and leave later campaigns with stale rows forever.
+    Manual mode uses a per-campaign budget (one campaign with 60 channels must not
+    consume the whole check). Automatic modes use the same style of budget but walk
+    campaigns in priority order (connected first) and allow a larger total budget.
     """
-    targets = campaigns
+    auto = cfg is not None and cfg.watch_mode != "manual"
     if cfg is not None:
-        targets = [c for c in campaigns if cfg.is_watched(c.name, c.slug, Platform.KICK.value)]
+        targets = [c for c in campaigns
+                   if cfg.is_watched(c.name, c.slug, Platform.KICK.value, c.app_connected)]
+    else:
+        targets = campaigns
+    if auto and cfg is not None:
+        targets = sorted(targets, key=cfg.campaign_priority)
+        limit = max(limit, 48)
 
     logins: list[str] = []
     seen: set[str] = set()
-    for campaign in targets:
-        budget = limit
-        for channel in campaign.channels:
-            if channel.login in seen:
-                continue
-            seen.add(channel.login)
-            logins.append(channel.login)
-            budget -= 1
-            if budget <= 0:
+    if auto:
+        # Round-robin across the priority-ordered campaigns so one huge campaign cannot
+        # use up the whole budget before other connected campaigns are checked.
+        for index in range(max((len(c.channels) for c in targets), default=0)):
+            if len(logins) >= limit:
                 break
+            for campaign in targets:
+                if index >= len(campaign.channels):
+                    continue
+                login = campaign.channels[index].login
+                if login in seen:
+                    continue
+                seen.add(login)
+                logins.append(login)
+                if len(logins) >= limit:
+                    break
+    else:
+        for campaign in targets:
+            budget = limit
+            for channel in campaign.channels:
+                if channel.login in seen:
+                    continue
+                seen.add(channel.login)
+                logins.append(channel.login)
+                budget -= 1
+                if budget <= 0:
+                    break
 
     def check(login: str) -> tuple[str, dict[str, Any] | None, str | None]:
         try:

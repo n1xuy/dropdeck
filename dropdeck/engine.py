@@ -180,6 +180,14 @@ class BrowserEngine:
     # ------------------------------------------------------------------ launch
 
     @staticmethod
+    def _cookie_usable(cookie: dict[str, Any]) -> bool:
+        """Skip nameless, valueless or already expired saved cookies."""
+        if not cookie.get("name") or cookie.get("value") is None:
+            return False
+        expires = cookie.get("expires")
+        return not (isinstance(expires, (int, float)) and 0 < expires < time.time())
+
+    @staticmethod
     def _cdp_cookie(cookie: dict[str, Any]) -> dict[str, Any]:
         out: dict[str, Any] = {
             "name": cookie["name"],
@@ -193,6 +201,8 @@ class BrowserEngine:
             out["httpOnly"] = True
         expires = cookie.get("expires")
         if isinstance(expires, (int, float)) and expires > 0:
+            if expires < time.time():
+                raise ValueError(f"cookie {cookie['name']} has expired")
             out["expires"] = expires
         same_site = cookie.get("sameSite")
         if same_site in ("Strict", "Lax", "None"):
@@ -213,7 +223,7 @@ class BrowserEngine:
             chrome,
             f"--user-data-dir={profile}",
             f"--remote-debugging-port={port}",
-            "--remote-allow-origins=*",
+            f"--remote-allow-origins=http://127.0.0.1:{port}",
             "--headless=new",
             "--mute-audio",
             "--no-first-run",
@@ -257,15 +267,13 @@ class BrowserEngine:
             cookies = [
                 self._cdp_cookie(cookie)
                 for cookie in (session.get("cookies") or [])
-                if cookie.get("name") and cookie.get("value") is not None
+                if self._cookie_usable(cookie)
                 and not _is_cloudflare_cookie(str(cookie.get("name")))
             ]
             if cookies:
-                try:
-                    self._cdp.call("Network.setCookies", {"cookies": cookies},
-                                   session_id=self._session)
-                except Exception:
-                    pass
+                # CDP's method is Storage.setCookies (browser-wide); Network.setCookies
+                # does not exist and used to be swallowed silently, leaving tabs logged out.
+                self._cdp.call("Storage.setCookies", {"cookies": cookies})
 
             self._platform = platform
             url = (TWITCH_STREAM if platform is Platform.TWITCH else KICK_STREAM).format(login=login)
@@ -460,4 +468,13 @@ class HttpEngine:
 def make_engine(mode: str) -> Engine:
     if mode == "browser":
         return BrowserEngine()
+    if mode == "twitch_heartbeat":
+        from .twitch_heartbeat import TwitchHeartbeatEngine
+
+        return TwitchHeartbeatEngine()
+    if mode == "kick_websocket":
+        from .kick_websocket import KickWebSocketEngine
+
+        return KickWebSocketEngine()
+    # "auto" and "http" both use the pure-Python HttpEngine: it is main's low-memory default.
     return HttpEngine()
