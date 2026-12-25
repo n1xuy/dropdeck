@@ -192,7 +192,7 @@ def test_board_platform_toggle():
 def test_rewards_use_live_left_seconds():
     for fn in ("function renderWatchedRewards", "function renderInventory"):
         idx = APP_JS.index(fn)
-        body = APP_JS[idx:idx + 1800]
+        body = APP_JS[idx:idx + 2600]
         assert "left_seconds" in body, f"{fn} must render the live countdown"
     assert "fmtCountdown" in APP_JS
 
@@ -202,7 +202,8 @@ def test_connect_required_inventory_shows_link_account():
     body = APP_JS[js:js + 2400]
     assert "connect_url" in body
     assert "target=\"_blank\"" in body
-    assert "Link account" in body
+    assert "inventory.linkAccount" in body
+    assert "Link account" in APP_JS
     assert 'startsWith("https://")' in APP_JS
 
 

@@ -20,22 +20,38 @@ from dropdeck.models import Platform
 from dropdeck.web.page import APP_JS, PAGE, STYLES_CSS
 
 
-def test_chinese_ui_sections_and_labels():
-    assert 'lang="zh-CN"' in PAGE
+def test_bilingual_ui_defaults_to_english():
+    import re
+    assert 'lang="en"' in PAGE
+    for phrase in ("Mine board", "Inventory", "Accounts", "Why isn't it progressing?",
+                   "Activity log", "Settings &amp; backup", "Claim all ready",
+                   "Today's summary", "Back up now", "Test notification",
+                   "Enable protection", "Daily watch limit", "Claim policy",
+                   "Theme", "Language", "Watchlist"):
+        assert phrase in PAGE, f"missing label: {phrase}"
+    assert 'data-setting="guard.language"' in PAGE
+    assert 'value="en"' in PAGE and 'value="zh"' in PAGE
+    assert 'data-i18n=' in PAGE
     for phrase in ("挂机看板", "掉落仓库", "账号登录", "为什么没在涨", "运行日志",
                    "设置与备份", "一键领取全部", "今日小结", "一键备份", "测试桌面通知",
                    "免打扰", "每日观看上限", "领取策略", "界面主题", "切换主题",
-                   "macOS 清爽", "经典（深色原样）", "关注列表", "自动检查"):
-        assert phrase in PAGE, f"missing label: {phrase}"
+                   "macOS 清爽", "经典（深色原样）", "关注列表"):
+        assert phrase in APP_JS, f"missing zh translation: {phrase}"
     assert 'data-act="unpin"' in APP_JS
     assert 'html[data-theme="macos"]' in STYLES_CSS
     assert "function applyTheme(" in APP_JS
-    for phrase in ("已登录", "未登录", "已暂停", "正常", "chrome"):
+    assert "function applyLanguage(" in APP_JS
+    assert "const I18N = {" in APP_JS
+    for phrase in ("Signed in", "Not signed in", "Paused", "OK", "Chrome"):
         assert phrase.lower() in APP_JS.lower(), f"missing JS text: {phrase}"
-    for phrase in ("体检结果", "最近异常", "为什么没在涨"):
-        assert phrase in PAGE, f"missing page text: {phrase}"
-    assert "zh-CN" in PAGE
-    print("  ok  test_chinese_ui_sections_and_labels")
+    # Every static translation key in the page must exist in both dictionaries.
+    keys = set(re.findall(r'data-i18n="([^"]+)"', PAGE))
+    keys |= set(re.findall(r'data-i18n-placeholder="([^"]+)"', PAGE))
+    keys |= set(re.findall(r'data-i18n-aria-label="([^"]+)"', PAGE))
+    for key in sorted(keys):
+        count = APP_JS.count(f'"{key}":')
+        assert count == 2, f"key {key} must exist in en and zh (found {count})"
+    print("  ok  test_bilingual_ui_defaults_to_english")
 
 
 def test_settings_form_matches_action_schema():
@@ -47,9 +63,29 @@ def test_settings_form_matches_action_schema():
     assert keys <= known, f"form sends unknown settings: {keys - known}"
     for required in ("guard.quiet_start", "guard.quiet_end", "guard.daily_minutes_limit",
                      "guard.stop_when_all_claimed", "guard.notifications",
-                     "policies.default.claims", "miner.health_tick_s", "ui.theme"):
+                     "guard.language", "policies.default.claims", "miner.health_tick_s",
+                     "ui.theme"):
         assert required in keys, f"form is missing {required}"
     print("  ok  test_settings_form_matches_action_schema")
+
+
+def test_language_setting_roundtrip():
+    from dropdeck.config import Config
+
+    cfg = Config()
+    assert cfg.guard.get("language") == "en"
+    actions.apply_settings(cfg, {"guard.language": "zh"})
+    assert cfg.guard.get("language") == "zh"
+    actions.apply_settings(cfg, {"guard.language": "en"})
+    assert cfg.guard.get("language") == "en"
+    try:
+        actions.apply_settings(cfg, {"guard.language": "fr"})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid language should be rejected")
+    assert cfg.guard.get("language") == "en"
+    print("  ok  test_language_setting_roundtrip")
 
 
 def test_theme_setting_roundtrip():
