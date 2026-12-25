@@ -102,8 +102,9 @@ def test_connect_campaign_fields():
 def test_snapshot_shape_and_values():
     store, cfg, miner, _c, _ch = _fixtures([1000.0])
     snap = state.snapshot(store, cfg, miner)
-    assert set(snap) == {"accounts", "engine", "watchlist", "watchlists", "miners",
-                        "campaigns", "decisions", "settings", "auth"}
+    assert set(snap) == {"accounts", "engine", "watch_mode", "watchlist", "watchlists",
+                        "excluded", "game_priority", "miners", "campaigns", "decisions",
+                        "settings", "auth", "guard", "diagnostics", "backups"}
     kick = next(a for a in snap["accounts"] if a["platform"] == "kick")
     assert kick["username"] == "axiomten"
     assert kick["signed_in"] is True

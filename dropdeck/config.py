@@ -12,13 +12,25 @@ from . import paths
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "engine": "auto",  # auto | http | browser
+    "ui": {
+        "theme": "macos",  # macos (clean light) | classic (original dark)
+    },
     "accounts": {
         "twitch": {"enabled": True},
         "kick": {"enabled": True},
     },
-    # Campaigns/games you actually care about. Empty list = nothing is mined (safe default).
+    # Campaigns/games you actually care about. Empty list = nothing is mined in manual mode.
     "watchlist": [],
+    # Per-platform watchlists from main; legacy flat entries (with optional twitch:/kick:
+    # prefixes) are still honoured everywhere.
     "watchlists": {"twitch": [], "kick": []},
+    # manual = watchlist only; connected = any campaign whose game account is linked;
+    # all = every active campaign, linked/connected games first.
+    "watch_mode": "manual",
+    # Campaigns explicitly excluded even when watch_mode is connected/all.
+    "excluded": [],
+    # Ordered list of games/campaigns to run first (within the watched set).
+    "game_priority": [],
     "policies": {
         "default": {
             "mode": "ask",            # auto | ask | never
@@ -35,6 +47,21 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "challenge_backoff_s": 120,
         "warmup_s": 60,
         "unhealthy_ticks": 2,
+        "twitch_heartbeat": False,       # opt-in Twitch heartbeat; auto defaults to HttpEngine
+        "kick_websocket": False,         # opt-in Kick WebSocket; auto defaults to HttpEngine
+        "heartbeat_grace_minutes": 2,    # wait before judging heartbeat progress
+        "heartbeat_fallback_minutes": 4, # no official minutes -> fall back to real playback
+    },
+    "guard": {
+        "enabled": True,
+        "quiet_start": "",          # "23:00" or "" (off)
+        "quiet_end": "",            # "07:00" or "" (off)
+        "daily_minutes_limit": 0,   # 0 = off
+        "stop_when_all_claimed": False,
+        "tab_reload_minutes": 45,   # 0 = off; refreshes a tab without closing Chrome
+        "memory_limit_mib": 0,      # 0 = off; reloads tabs when Chrome exceeds this
+        "notifications": True,      # Windows toast on rewards, errors and pauses
+        "language": "en",           # en | zh; a saved value always wins
     },
 }
 
@@ -42,12 +69,29 @@ DEFAULT_CONFIG: dict[str, Any] = {
 MINER_SETTING_KEYS = (
     "health_tick_s", "progress_verify_s", "stall_minutes", "warmup_s",
     "restart_attempts", "challenge_backoff_s", "unhealthy_ticks",
+    "twitch_heartbeat", "kick_websocket", "heartbeat_grace_minutes",
+    "heartbeat_fallback_minutes",
 )
 
 
 def _norm(value: str) -> str:
     """Match names however the user typed them: case, spaces, hyphens and underscores."""
     return " ".join(str(value).replace("-", " ").replace("_", " ").lower().split())
+
+
+def scoped_watch_name(platform: str | None, name: str) -> str:
+    """Prefix a watchlist entry with its platform so homonymous campaigns stay separate."""
+    key = str(platform or "").strip().lower()
+    return f"{key}:{str(name).strip()}" if key in ("twitch", "kick") else str(name).strip()
+
+
+def parse_watch_name(entry: str) -> tuple[str | None, str]:
+    """Split 'twitch:Rustmas 2026' into ('twitch', 'Rustmas 2026')."""
+    text = str(entry or "").strip()
+    head, sep, tail = text.partition(":")
+    if sep and head.strip().lower() in ("twitch", "kick") and tail.strip():
+        return head.strip().lower(), tail.strip()
+    return None, text
 
 
 def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -109,13 +153,21 @@ class Config:
     def miner(self) -> dict[str, Any]:
         return dict(self.data.get("miner") or {})
 
+    @property
+    def guard(self) -> dict[str, Any]:
+        return dict(self.data.get("guard") or {})
+
+    @property
+    def claims_policy(self) -> str:
+        return str(((self.data.get("policies") or {}).get("default") or {}).get("claims", "ask"))
+
     def platform_enabled(self, platform: str) -> bool:
         block = (self.data.get("accounts") or {}).get(platform) or {}
         return bool(block.get("enabled", True))
 
     @property
     def watchlist(self) -> list[str]:
-        """Every watched name across platforms (legacy flat list included)."""
+        """Every watched name across platforms (legacy flat list included, prefixes stripped)."""
         wl = self.data.get("watchlists") if isinstance(self.data.get("watchlists"), dict) else {}
         legacy = self.data.get("watchlist")
         entries = list(legacy) if isinstance(legacy, list) else []
@@ -125,27 +177,31 @@ class Config:
         names: list[str] = []
         seen: set[str] = set()
         for item in entries:
-            name = str(item)
-            key = name.lower()
+            _, plain = parse_watch_name(str(item))
+            key = plain.lower()
             if key not in seen:
                 seen.add(key)
-                names.append(name)
+                names.append(plain)
         return names
 
     def platform_watchlist(self, platform: str) -> list[str]:
-        """Watched names for one platform (legacy flat entries count for all platforms)."""
+        """Watched names for one platform. Legacy flat entries without a prefix count for
+        every platform; twitch:/kick:-prefixed ones only for their own platform."""
         wl = self.data.get("watchlists") if isinstance(self.data.get("watchlists"), dict) else {}
         legacy = self.data.get("watchlist")
         entries = list(legacy) if isinstance(legacy, list) else []
         entries.extend(wl.get(platform) or [])
+        key = str(platform or "").strip().lower()
         names: list[str] = []
         seen: set[str] = set()
         for item in entries:
-            name = str(item)
-            key = name.lower()
-            if key not in seen:
-                seen.add(key)
-                names.append(name)
+            entry_platform, plain = parse_watch_name(str(item))
+            if entry_platform and entry_platform != key:
+                continue
+            norm = plain.lower()
+            if norm not in seen:
+                seen.add(norm)
+                names.append(plain)
         return names
 
     def watch(self, platform: str, name: str) -> bool:
@@ -186,8 +242,13 @@ class Config:
             return
         campaigns = store.campaigns() if store is not None else []
         for item in legacy:
-            name = str(item)
+            entry_platform, plain = parse_watch_name(str(item))
+            name = plain
             norm = _norm(name)
+            if entry_platform:
+                if name.lower() not in [str(x).lower() for x in wl[entry_platform]]:
+                    wl[entry_platform].append(name)
+                continue
             matched = False
             for platform in ("twitch", "kick"):
                 if any(
@@ -206,8 +267,53 @@ class Config:
         self.data["watchlist"] = []
         self.save()
 
+    @property
+    def excluded(self) -> list[str]:
+        return [str(x) for x in (self.data.get("excluded") or [])]
+
+    @property
+    def watch_mode(self) -> str:
+        mode = str(self.data.get("watch_mode", "manual")).strip().lower()
+        return mode if mode in ("manual", "connected", "all") else "manual"
+
+    @property
+    def ui_theme(self) -> str:
+        theme = str((self.data.get("ui") or {}).get("theme", "macos")).strip().lower()
+        return theme if theme in ("macos", "classic") else "macos"
+
+    @property
+    def game_priority(self) -> list[str]:
+        return [str(x) for x in (self.data.get("game_priority") or [])]
+
+    @staticmethod
+    def _matches_entries(entries: list[str], campaign_name: str,
+                         slug: str | None, platform: str | None) -> bool:
+        candidates = {_norm(campaign_name)}
+        if slug:
+            candidates.add(_norm(slug))
+        key = str(platform or "").strip().lower()
+        if key not in ("twitch", "kick"):
+            key = ""
+        wanted: set[str] = set()
+        for entry in entries:
+            entry_platform, plain = parse_watch_name(entry)
+            if entry_platform is None or entry_platform == key:
+                wanted.add(_norm(plain))
+        return bool(wanted & candidates)
+
+    def is_excluded(self, campaign_name: str, slug: str | None = None,
+                    platform: str | None = None) -> bool:
+        return self._matches_entries(self.excluded, campaign_name, slug, platform)
+
     def is_watched(self, campaign_name: str, slug: str | None = None,
-                   platform: str | None = None) -> bool:
+                   platform: str | None = None,
+                   app_connected: bool | None = None) -> bool:
+        """Manual watchlist plus automatic modes; explicit exclusions always win."""
+        if self.is_excluded(campaign_name, slug, platform):
+            return False
+        mode = self.watch_mode
+        if mode == "all" or (mode == "connected" and app_connected is True):
+            return True
         items = self.platform_watchlist(platform) if platform else self.watchlist
         wanted = {_norm(item) for item in items}
         if not wanted:
@@ -216,6 +322,34 @@ class Config:
         if slug:
             candidates.add(_norm(slug))
         return bool(wanted & candidates)
+
+    def priority_rank(self, campaign: Any) -> int:
+        """0-based position in game_priority, or len(game_priority) when not listed."""
+        entries = self.game_priority
+        platform = campaign.platform.value
+        candidates = {_norm(campaign.name)}
+        if getattr(campaign, "game_name", None):
+            candidates.add(_norm(campaign.game_name))
+        if getattr(campaign, "slug", None):
+            candidates.add(_norm(campaign.slug))
+        for index, entry in enumerate(entries):
+            entry_platform, plain = parse_watch_name(entry)
+            if entry_platform in (None, platform) and _norm(plain) in candidates:
+                return index
+        return len(entries)
+
+    def campaign_priority(self, campaign: Any) -> tuple[int, int, int, float, int]:
+        """Connected first, then user-chosen game order, manual picks, soonest to end, closest reward."""
+        manual = self._matches_entries(
+            self.platform_watchlist(campaign.platform.value),
+            campaign.name, campaign.slug, campaign.platform.value,
+        )
+        ends = campaign.ends_in_hours()
+        return (0 if campaign.app_connected is True else 1,
+                self.priority_rank(campaign),
+                0 if manual else 1,
+                ends if ends is not None else 9e9,
+                int(campaign.minutes_left))
 
     def policy_for(self, campaign_name: str, slug: str | None = None) -> Policy:
         policies = self.data.get("policies") or {}

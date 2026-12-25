@@ -1,0 +1,108 @@
+"""Offline self-test: Chinese UI, security hardening and settings wiring.
+
+Run: .venv\\Scripts\\python.exe scripts\\selftest_chinese_ui.py
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+os.environ["DROPDECK_HOME"] = tempfile.mkdtemp()
+
+from dropdeck import actions
+from dropdeck.auth import domain_matches
+from dropdeck.models import Platform
+from dropdeck.web.page import APP_JS, PAGE, STYLES_CSS
+
+
+def test_chinese_ui_sections_and_labels():
+    assert 'lang="zh-CN"' in PAGE
+    for phrase in ("挂机看板", "掉落仓库", "账号登录", "为什么没在涨", "运行日志",
+                   "设置与备份", "一键领取全部", "今日小结", "一键备份", "测试桌面通知",
+                   "免打扰", "每日观看上限", "领取策略", "界面主题", "切换主题",
+                   "macOS 清爽", "经典（深色原样）", "关注列表", "自动检查"):
+        assert phrase in PAGE, f"missing label: {phrase}"
+    assert 'data-act="unpin"' in APP_JS
+    assert 'html[data-theme="macos"]' in STYLES_CSS
+    assert "function applyTheme(" in APP_JS
+    for phrase in ("已登录", "未登录", "已暂停", "正常", "chrome"):
+        assert phrase.lower() in APP_JS.lower(), f"missing JS text: {phrase}"
+    for phrase in ("体检结果", "最近异常", "为什么没在涨"):
+        assert phrase in PAGE, f"missing page text: {phrase}"
+    assert "zh-CN" in PAGE
+    print("  ok  test_chinese_ui_sections_and_labels")
+
+
+def test_settings_form_matches_action_schema():
+    import re
+
+    keys = set(re.findall(r'data-setting="([^"]+)"', PAGE))
+    known = (set(actions.INT_SETTINGS) | set(actions.BOOL_SETTINGS)
+             | set(actions.TIME_SETTINGS) | set(actions.CHOICE_SETTINGS) | {"engine"})
+    assert keys <= known, f"form sends unknown settings: {keys - known}"
+    for required in ("guard.quiet_start", "guard.quiet_end", "guard.daily_minutes_limit",
+                     "guard.stop_when_all_claimed", "guard.notifications",
+                     "policies.default.claims", "miner.health_tick_s", "ui.theme"):
+        assert required in keys, f"form is missing {required}"
+    print("  ok  test_settings_form_matches_action_schema")
+
+
+def test_theme_setting_roundtrip():
+    from dropdeck.config import Config
+
+    cfg = Config()
+    assert cfg.ui_theme == "macos"
+    actions.apply_settings(cfg, {"ui.theme": "classic"})
+    assert cfg.ui_theme == "classic"
+    actions.apply_settings(cfg, {"ui.theme": "macos"})
+    assert cfg.ui_theme == "macos"
+    try:
+        actions.apply_settings(cfg, {"ui.theme": "neon"})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid theme should be rejected")
+    assert cfg.ui_theme == "macos"
+    print("  ok  test_theme_setting_roundtrip")
+
+
+def test_cdp_origin_and_cookie_domain_isolation():
+    for name in ("engine.py", "shared_browser.py", "login_window.py", "twitch_integrity.py"):
+        text = (ROOT / "dropdeck" / name).read_text(encoding="utf-8")
+        assert "--remote-allow-origins=*" not in text, f"wildcard CDP origin in {name}"
+        assert "--remote-allow-origins=http://127.0.0.1:{port}" in text, f"missing tight origin in {name}"
+    assert domain_matches(Platform.TWITCH, ".twitch.tv")
+    assert domain_matches(Platform.TWITCH, "gql.twitch.tv")
+    assert not domain_matches(Platform.TWITCH, "kick.com")
+    assert not domain_matches(Platform.TWITCH, "eviltwitch.tv.attacker.com")
+    assert domain_matches(Platform.KICK, "kick.com")
+    assert domain_matches(Platform.KICK, ".kick.com")
+    assert not domain_matches(Platform.KICK, "twitch.tv")
+    print("  ok  test_cdp_origin_and_cookie_domain_isolation")
+
+
+def test_launcher_and_docs_exist():
+    assert (ROOT / "启动DropDeck.cmd").is_file()
+    doc = (ROOT / "README_CN.md").read_text(encoding="utf-8")
+    for phrase in ("启动DropDeck.cmd", "为什么没在涨", "备份", "安全说明", "965", "490"):
+        assert phrase in doc, f"missing doc section: {phrase}"
+    assert STYLES_CSS
+    print("  ok  test_launcher_and_docs_exist")
+
+
+def main() -> int:
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print(f"  ok  {name}")
+    print("\nALL CHINESE UI TESTS PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

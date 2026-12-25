@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from . import paths
-from .auth import _chrome_candidates, save_session
+from .auth import _chrome_candidates, domain_matches, save_session
 from .cdp import CDP, free_port, wait_for_cdp
 from .twitch_integrity import decode_integrity_expiry
 from .models import Platform
@@ -106,15 +106,8 @@ def _process_events(events: list[dict[str, Any]], sink: dict[str, Any]) -> None:
 
 
 def _relevant(cookies: list[dict[str, Any]], platform: Platform) -> list[dict[str, Any]]:
-    out = []
-    for cookie in cookies:
-        domain = str(cookie.get("domain") or "")
-        if platform is Platform.TWITCH and "twitch.tv" not in domain:
-            continue
-        if platform is Platform.KICK and "kick.com" not in domain:
-            continue
-        out.append(cookie)
-    return out
+    return [cookie for cookie in cookies
+            if domain_matches(platform, str(cookie.get("domain") or ""))]
 
 
 def open_login_window(platform: Platform, timeout_s: int = 1800,
@@ -136,7 +129,7 @@ def open_login_window(platform: Platform, timeout_s: int = 1800,
         chrome,
         f"--user-data-dir={profile}",
         f"--remote-debugging-port={port}",
-        "--remote-allow-origins=*",
+        f"--remote-allow-origins=http://127.0.0.1:{port}",
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-features=Translate",

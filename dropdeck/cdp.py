@@ -77,6 +77,10 @@ class CDP:
                 if "error" in data:
                     raise CDPError(f"{method}: {data['error']}")
                 return data.get("result") or {}
+            # Two tabs share this websocket and emit many events; keep only a bounded
+            # tail so a long-running session cannot grow memory through this buffer.
+            if len(self._events) >= 200:
+                del self._events[:100]
             self._events.append(data)
 
     def drain_events(self) -> list[dict[str, Any]]:

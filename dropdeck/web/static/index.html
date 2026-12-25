@@ -1,30 +1,34 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DropDeck</title>
+<title>DropDeck · 双平台掉落挂机</title>
 <link rel="icon" type="image/png" href="/logo.png">
 <link rel="stylesheet" href="/styles.css">
+<script>document.documentElement.dataset.theme = localStorage.getItem("dropdeck-theme") || "macos";</script>
 </head>
 <body>
 <div class="shell">
   <aside class="sidebar">
     <div class="brand"><img src="/logo.png" alt="" class="brand-logo">Drop<span>Deck</span></div>
-    <div class="who" id="who">loading…</div>
-    <nav aria-label="Sections">
-      <button type="button" data-go="mine" aria-current="page"><span class="dot"></span>Mine</button>
-      <button type="button" data-go="inventory"><span class="dot"></span>Inventory</button>
-      <button type="button" data-go="accounts"><span class="dot"></span>Accounts</button>
-      <button type="button" data-go="log"><span class="dot"></span>Log</button>
-      <button type="button" data-go="settings"><span class="dot"></span>Settings</button>
+    <div class="who" id="who">加载中…</div>
+    <nav aria-label="页面导航">
+      <button type="button" data-go="mine" aria-current="page"><span class="dot"></span>挂机看板</button>
+      <button type="button" data-go="inventory"><span class="dot"></span>掉落仓库</button>
+      <button type="button" data-go="accounts"><span class="dot"></span>账号登录</button>
+      <button type="button" data-go="diagnose"><span class="dot"></span>为什么没在涨</button>
+      <button type="button" data-go="log"><span class="dot"></span>运行日志</button>
+      <button type="button" data-go="settings"><span class="dot"></span>设置与备份</button>
     </nav>
     <div class="sidebar-foot">
-      <span class="pill" id="pill-twitch">twitch · idle</span>
-      <span class="pill" id="pill-kick">kick · idle</span>
-      <span id="engine">engine —</span>
-      <button type="button" class="btn" data-act="refresh" data-act-label="Refresh">Refresh</button>
-      <button type="button" class="btn danger" data-act="quit" data-act-label="Stopping">Quit DropDeck</button>
+      <span class="pill" id="pill-twitch">Twitch · 空闲</span>
+      <span class="pill" id="pill-kick">Kick · 空闲</span>
+      <span id="engine">引擎 —</span>
+      <span id="guard-pill" class="pill"></span>
+      <button type="button" class="btn" data-act="toggle-theme" data-act-label="切换中">切换主题</button>
+      <button type="button" class="btn" data-act="refresh" data-act-label="刷新中">刷新数据</button>
+      <button type="button" class="btn danger" data-act="quit" data-act-label="正在退出">退出 DropDeck</button>
     </div>
   </aside>
 
@@ -32,41 +36,52 @@
     <div class="notice" id="notice" role="status" aria-live="polite"></div>
 
     <section id="section-mine">
-      <h1>Mining</h1>
-      <p class="lede">Each platform is watched separately, with its own live clock. Pick campaigns below to start mining them.</p>
+      <h1>挂机看板</h1>
+      <p class="lede">默认用纯 Python HttpEngine 免播放同时跑 Twitch 与 Kick，两个平台独立计时长、独立恢复；也可在设置里开启心跳引擎。可切换「自动跑已连接游戏」或「跑全部游戏，已连接优先」，无需逐个关注活动。</p>
+      <div class="card" id="mode-card"><div class="inventory-head">
+        <div><h2 style="margin:0">自动跑掉落</h2><div class="muted" id="mode-desc"></div></div>
+        <button type="button" class="btn" data-go="settings">切换模式</button>
+      </div></div>
+      <div class="card" id="summary-card"><h2>今日小结</h2><div id="daily-summary"></div></div>
       <div class="platform-grid">
         <div class="card platform-card" id="mine-twitch">
           <div class="platform-board" id="board-twitch"></div>
           <div class="now" id="now-twitch"></div>
-          <h3>Watched campaigns</h3>
+          <h3>正在关注的活动</h3>
           <div class="chips" id="watched-twitch"></div>
           <div class="search-row">
-            <input class="search" id="search-twitch" placeholder="Search Twitch games or campaigns…" autocomplete="off" aria-label="Search Twitch campaigns">
-            <button type="button" class="btn" data-browse="twitch">Browse all</button>
+            <input class="search" id="search-twitch" placeholder="搜索 Twitch 游戏或活动…" autocomplete="off" aria-label="搜索 Twitch 活动">
+            <button type="button" class="btn" data-browse="twitch">显示全部</button>
           </div>
           <div id="campaigns-twitch" hidden></div>
-          <h3>Watched rewards</h3>
+          <h3>关注活动的奖励进度</h3>
           <div id="rewards-twitch"></div>
         </div>
         <div class="card platform-card" id="mine-kick">
           <div class="platform-board" id="board-kick"></div>
           <div class="now" id="now-kick"></div>
-          <h3>Watched campaigns</h3>
+          <h3>正在关注的活动</h3>
           <div class="chips" id="watched-kick"></div>
           <div class="search-row">
-            <input class="search" id="search-kick" placeholder="Search Kick games or campaigns…" autocomplete="off" aria-label="Search Kick campaigns">
-            <button type="button" class="btn" data-browse="kick">Browse all</button>
+            <input class="search" id="search-kick" placeholder="搜索 Kick 游戏或活动…" autocomplete="off" aria-label="搜索 Kick 活动">
+            <button type="button" class="btn" data-browse="kick">显示全部</button>
           </div>
           <div id="campaigns-kick" hidden></div>
-          <h3>Watched rewards</h3>
+          <h3>关注活动的奖励进度</h3>
           <div id="rewards-kick"></div>
         </div>
       </div>
     </section>
 
     <section id="section-inventory" hidden>
-      <h1>Inventory</h1>
-      <p class="lede">Every reward per platform. Ready ones can be claimed here.</p>
+      <h1>掉落仓库</h1>
+      <p class="lede">各平台的掉落与领取状态。可单个领取，也可一键领取所有已就绪的奖励（标记为「不领取」的活动会跳过）。</p>
+      <div class="card">
+        <div class="inventory-head">
+          <span id="ready-count" class="muted"></span>
+          <button type="button" class="btn primary" data-act="claim" data-act-label="领取中" id="claim-all">一键领取全部</button>
+        </div>
+      </div>
       <div class="platform-grid">
         <div class="card"><h2>Twitch</h2><div id="inventory-twitch"></div></div>
         <div class="card"><h2>Kick</h2><div id="inventory-kick"></div></div>
@@ -74,61 +89,150 @@
     </section>
 
     <section id="section-accounts" hidden>
-      <h1>Accounts</h1>
-      <p class="lede">Sign in to Twitch and Kick so DropDeck can mine their drops. Sign-in opens a normal Chrome window; finish there and leave it open until the session is saved.</p>
+      <h1>账号登录</h1>
+      <p class="lede">DropDeck 不会收集密码：点击「登录」后会打开一个普通的 Chrome 窗口，请自己完成 Twitch / Kick 登录（含人机验证与两步验证），留在窗口里直到提示「登录已保存」即可。Cookie 只保存在本机的 <code>%APPDATA%\dropdeck\sessions</code>，不会上传。</p>
       <div class="card">
+        <div class="auth-guide">
+          <b>登录小提示：</b>Twitch 登录后请回到 DropDeck 页面等待凭据保存；Kick 若出现验证，按正常网页操作通过即可。若登录卡住，可先点「刷新数据」或重启 DropDeck 再试。
+        </div>
         <div id="auth-status" class="auth-status" hidden></div>
         <div id="accounts-list"></div>
       </div>
     </section>
 
+    <section id="section-diagnose" hidden>
+      <h1>为什么没在涨？</h1>
+      <p class="lede">下面是逐项体检结果和最近异常，按提示处理即可；不需要查看命令行也能看懂。</p>
+      <div class="card"><h2>体检结果</h2><div id="diagnostics-list"></div></div>
+      <div class="card"><h2>最近异常</h2><div id="diagnostics-errors"></div></div>
+      <div class="card"><h2>浏览器状态</h2><div id="diagnostics-browser"></div></div>
+    </section>
+
     <section id="section-log" hidden>
-      <h1>Log</h1>
-      <p class="lede">What the miners decided and why, newest first.</p>
+      <h1>运行日志</h1>
+      <p class="lede">记录每次选频道、暂停、重启与领取的原因，最新的在最上面。</p>
       <div class="card"><div id="log"></div></div>
     </section>
 
     <section id="section-settings" hidden>
-      <h1>Settings</h1>
-      <p class="lede">Your watchlist and what DropDeck is running with.</p>
+      <h1>设置与备份</h1>
+      <p class="lede">所有改动立即生效并保存在本机配置文件中。</p>
       <div class="card">
-        <h2>Watchlist</h2>
+        <h2>自动跑掉落（已连接游戏优先）</h2>
+        <p class="muted">顺序：<b>已绑定游戏账号的活动 → 手动关注的活动 → 即将结束 → 最接近下一奖励</b>。自动模式下想彻底不跑某个活动，在「挂机看板」点「排除」，它会进入下方排除名单；「关注列表」里的 × 只是取消额外固定关注，不会阻止自动检查。</p>
+        <form id="mode-form" onsubmit="return false">
+        <div class="form-grid">
+          <div class="form-row"><label for="set-watch-mode">运行模式</label>
+            <select id="set-watch-mode" data-setting="watch_mode">
+              <option value="manual">仅关注列表（手动，默认）</option>
+              <option value="connected">自动跑已连接游戏账号的所有掉落</option>
+              <option value="all">跑全部游戏，已连接优先</option>
+            </select></div>
+        </div>
+        <button type="button" class="btn primary" data-act="save-settings" data-act-label="保存中">保存运行模式</button>
+        </form>
+        <h3 style="margin-top:16px">优先游戏顺序（排在最前先跑）</h3>
+        <p class="muted">在已连接游戏里按此顺序跑；名单外的按「快结束优先」自动排。快到期的 1 天活动会自动提前，也可在「挂机看板」点「置顶」。</p>
+        <div class="wl" id="game-priority"></div>
+        <div class="search-row">
+          <input class="search" id="priority-input" placeholder="输入游戏或活动名，如 Marvel Rivals" list="priority-games" autocomplete="off" aria-label="添加优先游戏">
+          <datalist id="priority-games"></datalist>
+          <button type="button" class="btn primary" data-act="priority" data-op="add-from-input" data-act-label="处理中">加入优先</button>
+        </div>
+        <h3 style="margin-top:16px">排除的活动</h3>
+        <div class="wl" id="excluded"></div>
+      </div>
+      <div class="card">
+        <h2>关注列表</h2>
+        <p class="muted" id="watchlist-hint"></p>
         <div class="wl" id="watchlist"></div>
       </div>
       <div class="card">
-        <h2>Mining</h2>
+        <h2>人性化保护 · 定时与时长</h2>
         <form id="settings-form" onsubmit="return false">
         <div class="form-grid">
-          <div class="form-row"><label for="set-engine">Engine</label>
-            <select id="set-engine" data-setting="engine">
-              <option value="auto">auto (pure Python)</option>
-              <option value="http">http (pure Python)</option>
-              <option value="browser">browser (Chrome fallback)</option>
+          <div class="form-row"><label for="set-guard-enabled">启用保护</label>
+            <input type="checkbox" id="set-guard-enabled" data-setting="guard.enabled"></div>
+          <div class="form-row"><label for="set-guard-quiet_start">免打扰开始（如 23:00，留空关闭）</label>
+            <input type="text" id="set-guard-quiet_start" data-setting="guard.quiet_start" placeholder="留空" maxlength="5"></div>
+          <div class="form-row"><label for="set-guard-quiet_end">免打扰结束（如 07:00）</label>
+            <input type="text" id="set-guard-quiet_end" data-setting="guard.quiet_end" placeholder="留空" maxlength="5"></div>
+          <div class="form-row"><label for="set-guard-daily_minutes_limit">每日观看上限（分钟，0 = 不限）</label>
+            <input type="number" id="set-guard-daily_minutes_limit" data-setting="guard.daily_minutes_limit" min="0" max="1440"></div>
+          <div class="form-row"><label for="set-guard-stop_when_all_claimed">关注活动全部领完自动停止</label>
+            <input type="checkbox" id="set-guard-stop_when_all_claimed" data-setting="guard.stop_when_all_claimed"></div>
+          <div class="form-row"><label for="set-guard-tab_reload_minutes">定时刷新标签（分钟，0 = 关闭）</label>
+            <input type="number" id="set-guard-tab_reload_minutes" data-setting="guard.tab_reload_minutes" min="0" max="360"></div>
+          <div class="form-row"><label for="set-guard-memory_limit_mib">内存上限触发刷新（MiB，0 = 不限）</label>
+            <input type="number" id="set-guard-memory_limit_mib" data-setting="guard.memory_limit_mib" min="0" max="8192"></div>
+          <div class="form-row"><label for="set-guard-notifications">桌面通知</label>
+            <input type="checkbox" id="set-guard-notifications" data-setting="guard.notifications"></div>
+          <div class="form-row"><label for="set-policies-default-claims">领取策略</label>
+            <select id="set-policies-default-claims" data-setting="policies.default.claims">
+              <option value="ask">询问后领取（推荐）</option>
+              <option value="auto">就绪自动领取</option>
+              <option value="never">不自动领取</option>
             </select></div>
-          <div class="form-row"><label for="set-health_tick_s">Miner tick (s)</label>
-            <input type="number" id="set-health_tick_s" data-setting="miner.health_tick_s" min="5" max="600"></div>
-          <div class="form-row"><label for="set-progress_verify_s">Refresh interval (s)</label>
-            <input type="number" id="set-progress_verify_s" data-setting="miner.progress_verify_s" min="30" max="3600"></div>
-          <div class="form-row"><label for="set-stall_minutes">Stall minutes</label>
-            <input type="number" id="set-stall_minutes" data-setting="miner.stall_minutes" min="1" max="120"></div>
-          <div class="form-row"><label for="set-warmup_s">Warm-up (s)</label>
-            <input type="number" id="set-warmup_s" data-setting="miner.warmup_s" min="0" max="600"></div>
-          <div class="form-row"><label for="set-restart_attempts">Restart attempts</label>
-            <input type="number" id="set-restart_attempts" data-setting="miner.restart_attempts" min="0" max="5"></div>
-          <div class="form-row"><label for="set-challenge_backoff_s">Bot-check backoff (s)</label>
-            <input type="number" id="set-challenge_backoff_s" data-setting="miner.challenge_backoff_s" min="10" max="3600"></div>
-          <div class="form-row"><label for="set-unhealthy_ticks">Unhealthy ticks before action</label>
-            <input type="number" id="set-unhealthy_ticks" data-setting="miner.unhealthy_ticks" min="1" max="10"></div>
-          <div class="form-row"><label for="set-twitch-enabled">Twitch enabled</label>
-            <input type="checkbox" id="set-twitch-enabled" data-setting="accounts.twitch.enabled"></div>
-          <div class="form-row"><label for="set-kick-enabled">Kick enabled</label>
-            <input type="checkbox" id="set-kick-enabled" data-setting="accounts.kick.enabled"></div>
+          <div class="form-row"><label for="set-ui-theme">界面主题</label>
+            <select id="set-ui-theme" data-setting="ui.theme">
+              <option value="macos">macOS 清爽（浅色）</option>
+              <option value="classic">经典（深色原样）</option>
+            </select></div>
+          <div class="form-row"><label for="set-engine">引擎</label>
+            <select id="set-engine" data-setting="engine">
+              <option value="auto">auto（推荐 · 纯 Python，不启动 Chrome）</option>
+              <option value="http">http（纯 Python）</option>
+              <option value="browser">browser（Chrome 回退）</option>
+            </select></div>
+          <div class="form-row"><label for="set-twitch_heartbeat">Twitch 省内存心跳（不播视频，异常自动回退真播）</label>
+            <input type="checkbox" id="set-twitch_heartbeat" data-setting="miner.twitch_heartbeat"></div>
+          <div class="form-row"><label for="set-kick_websocket">Kick 免播放心跳（WebSocket，不播视频，异常自动回退真播）</label>
+            <input type="checkbox" id="set-kick_websocket" data-setting="miner.kick_websocket"></div>
         </div>
-        <button type="button" class="btn primary" data-act="save-settings" data-act-label="Saving">Save settings</button>
+        <button type="button" class="btn primary" data-act="save-settings" data-act-label="保存中">保存设置</button>
         </form>
       </div>
       <div class="card">
-        <h2>Runtime</h2>
+        <h2>高级：看护参数（一般无需改动）</h2>
+        <form id="advanced-form" onsubmit="return false">
+        <div class="form-grid">
+          <div class="form-row"><label for="set-health_tick_s">检查间隔（秒）</label>
+            <input type="number" id="set-health_tick_s" data-setting="miner.health_tick_s" min="5" max="600"></div>
+          <div class="form-row"><label for="set-progress_verify_s">进度核对间隔（秒）</label>
+            <input type="number" id="set-progress_verify_s" data-setting="miner.progress_verify_s" min="30" max="3600"></div>
+          <div class="form-row"><label for="set-stall_minutes">停滞判定（分钟）</label>
+            <input type="number" id="set-stall_minutes" data-setting="miner.stall_minutes" min="1" max="120"></div>
+          <div class="form-row"><label for="set-warmup_s">启动宽限（秒）</label>
+            <input type="number" id="set-warmup_s" data-setting="miner.warmup_s" min="0" max="600"></div>
+          <div class="form-row"><label for="set-restart_attempts">重启次数</label>
+            <input type="number" id="set-restart_attempts" data-setting="miner.restart_attempts" min="0" max="5"></div>
+          <div class="form-row"><label for="set-challenge_backoff_s">人机验证冷却（秒）</label>
+            <input type="number" id="set-challenge_backoff_s" data-setting="miner.challenge_backoff_s" min="10" max="3600"></div>
+          <div class="form-row"><label for="set-unhealthy_ticks">异常容忍次数</label>
+            <input type="number" id="set-unhealthy_ticks" data-setting="miner.unhealthy_ticks" min="1" max="10"></div>
+          <div class="form-row"><label for="set-heartbeat-grace_minutes">心跳起步宽限（分钟）</label>
+            <input type="number" id="set-heartbeat-grace_minutes" data-setting="miner.heartbeat_grace_minutes" min="0" max="30"></div>
+          <div class="form-row"><label for="set-heartbeat-fallback_minutes">心跳无进度回退真播（分钟）</label>
+            <input type="number" id="set-heartbeat-fallback_minutes" data-setting="miner.heartbeat_fallback_minutes" min="2" max="30"></div>
+          <div class="form-row"><label for="set-twitch-enabled">Twitch 启用</label>
+            <input type="checkbox" id="set-twitch-enabled" data-setting="accounts.twitch.enabled"></div>
+          <div class="form-row"><label for="set-kick-enabled">Kick 启用</label>
+            <input type="checkbox" id="set-kick-enabled" data-setting="accounts.kick.enabled"></div>
+        </div>
+        <button type="button" class="btn primary" data-act="save-settings" data-act-label="保存中">保存高级设置</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>一键备份与还原</h2>
+        <p class="muted">备份包含配置、数据库和登录凭据，仅保存于本机 <code>%APPDATA%\dropdeck\backups</code>，请勿发给他人。还原后请重启 DropDeck。</p>
+        <div class="backup-actions">
+          <button type="button" class="btn primary" data-act="backup" data-act-label="备份中">立即备份</button>
+          <button type="button" class="btn" data-act="test-notify">测试桌面通知</button>
+        </div>
+        <div id="backup-list" style="margin-top:12px"></div>
+      </div>
+      <div class="card">
+        <h2>运行状态</h2>
         <dl id="settings-rows" style="margin:0"></dl>
       </div>
     </section>

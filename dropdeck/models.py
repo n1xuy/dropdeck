@@ -90,7 +90,9 @@ class Campaign:
     channels: list[Channel] = field(default_factory=list)
     updated_at: str | None = None
     connect_url: str | None = None
-    app_connected: bool = True
+    # True = game account linked (or no linking needed); False = not linked yet.
+    # None = platform did not report it; callers treat that as linked.
+    app_connected: bool | None = True
 
     def key(self) -> str:
         return f"{self.platform.value}:{self.campaign_id}"

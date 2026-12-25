@@ -31,6 +31,20 @@ DROPS_PAGE = {
 TWITCH_COOKIE = "auth-token"
 KICK_COOKIE_HINTS = ("session_token",)
 
+# Only cookies on these domains (or their subdomains) may ever be loaded into a watch
+# browser or saved to a platform's session file. This keeps cookies isolated per platform
+# and prevents a stray third-party cookie from being replayed into DropDeck's Chrome.
+ALLOWED_DOMAINS = {
+    Platform.TWITCH: ("twitch.tv",),
+    Platform.KICK: ("kick.com",),
+}
+
+
+def domain_matches(platform: Platform, domain: str | None) -> bool:
+    host = str(domain or "").strip().lower().lstrip(".")
+    return any(host == root or host.endswith("." + root)
+               for root in ALLOWED_DOMAINS.get(platform, ()))
+
 # Operations we need hashes for, and the page that emits them.
 TWITCH_OPS = ("Inventory", "ViewerDropsDashboard", "DropCampaignDetails")
 
@@ -50,12 +64,18 @@ def load_session(platform: Platform) -> dict[str, Any] | None:
 
 
 def save_session(platform: Platform, data: dict[str, Any]) -> Path:
+    """Persist a session atomically with user-only permissions (it holds live cookies)."""
+    from .backup import _secure
+
     paths.ensure_dirs()
     path = session_path(platform)
     data = dict(data)
     data.setdefault("platform", platform.value)
     data["saved_at"] = datetime.now(timezone.utc).isoformat()
-    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+    _secure(path)
     return path
 
 
