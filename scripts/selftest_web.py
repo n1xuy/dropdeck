@@ -372,7 +372,7 @@ def test_launcher_parser_has_defaults():
 def test_cli_and_console_text_is_english():
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
-    for rel in ("dropdeck/cli.py", "dropdeck/service.py", "启动DropDeck.cmd"):
+    for rel in ("dropdeck/cli.py", "dropdeck/service.py"):
         text = (root / rel).read_text(encoding="utf-8")
         assert not any("\u4e00" <= ch <= "\u9fff" for ch in text), f"Chinese text left in {rel}"
     cli_text = (root / "dropdeck/cli.py").read_text(encoding="utf-8")
@@ -395,9 +395,7 @@ def test_click_launcher_checks_python_installs_and_runs():
         "pause",
     ):
         assert phrase in bat, phrase
-    legacy = (root / "启动DropDeck.cmd").read_text(encoding="utf-8")
-    assert "DropDeck.bat" in legacy
-    assert "%errorlevel%" in legacy.lower()
+    assert not (root / "启动DropDeck.cmd").exists(), "legacy launcher wrapper should be gone"
 
 
 def test_action_endpoint_saves_settings():

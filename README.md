@@ -19,8 +19,6 @@ and Google Chrome or Microsoft Edge.
 4. Stop it with the **Quit DropDeck** button in the page (asks for confirmation), or
    Ctrl+C in the console. Either way every browser it opened is closed.
 
-The legacy `启动DropDeck.cmd` shortcut calls `DropDeck.bat` too.
-
 CLI options (optional): `DropDeck.bat --port 8788 --no-browser`, `--host 127.0.0.1`.
 
 For terminal users, `install.cmd` is still available: it creates the same `.venv`,

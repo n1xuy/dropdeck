@@ -145,9 +145,10 @@ def test_cdp_origin_and_cookie_domain_isolation():
 
 
 def test_launcher_and_docs_exist():
-    assert (ROOT / "启动DropDeck.cmd").is_file()
+    assert (ROOT / "DropDeck.bat").is_file()
+    assert not (ROOT / "启动DropDeck.cmd").exists()
     doc = (ROOT / "README_CN.md").read_text(encoding="utf-8")
-    for phrase in ("启动DropDeck.cmd", "运行日志", "HttpEngine", "安全说明"):
+    for phrase in ("DropDeck.bat", "运行日志", "HttpEngine", "安全说明"):
         assert phrase in doc, f"missing doc section: {phrase}"
     assert STYLES_CSS
     print("  ok  test_launcher_and_docs_exist")
@@ -166,7 +167,7 @@ def test_docs_describe_one_click_launcher():
     zh = (ROOT / "README_CN.md").read_text(encoding="utf-8")
     assert "DropDeck.bat" in en and "double-click" in en.lower()
     assert "DropDeck.bat" in zh and "双击" in zh
-    assert "启动DropDeck.cmd" in zh
+    assert "启动DropDeck.cmd" not in en and "启动DropDeck.cmd" not in zh
 
 
 
