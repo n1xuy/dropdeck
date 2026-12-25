@@ -17,7 +17,6 @@
       <button type="button" data-go="mine" aria-current="page"><span class="dot"></span><span data-i18n="nav.mine">Mine board</span></button>
       <button type="button" data-go="inventory"><span class="dot"></span><span data-i18n="nav.inventory">Inventory</span></button>
       <button type="button" data-go="accounts"><span class="dot"></span><span data-i18n="nav.accounts">Accounts</span></button>
-      <button type="button" data-go="diagnose"><span class="dot"></span><span data-i18n="nav.diagnose">Why isn't it progressing?</span></button>
       <button type="button" data-go="log"><span class="dot"></span><span data-i18n="nav.log">Activity log</span></button>
       <button type="button" data-go="settings"><span class="dot"></span><span data-i18n="nav.settings">Settings</span></button>
     </nav>
@@ -98,17 +97,11 @@
       </div>
     </section>
 
-    <section id="section-diagnose" hidden>
-      <h1 data-i18n="diagnose.title">Why isn't it progressing?</h1>
-      <p class="lede" data-i18n="diagnose.lede">These are the step-by-step health checks and recent errors. Follow the hints — no command line needed.</p>
-      <div class="card"><h2 data-i18n="diagnose.checks">Check results</h2><div id="diagnostics-list"></div></div>
-      <div class="card"><h2 data-i18n="diagnose.errors">Recent errors</h2><div id="diagnostics-errors"></div></div>
-      <div class="card"><h2 data-i18n="diagnose.browser">Browser status</h2><div id="diagnostics-browser"></div></div>
-    </section>
-
     <section id="section-log" hidden>
       <h1 data-i18n="log.title">Activity log</h1>
-      <p class="lede" data-i18n="log.lede">Records why each channel was selected, paused, restarted or claimed; newest first.</p>
+      <p class="lede" data-i18n="log.lede">Health checks, recent errors, and why each channel was selected, paused, restarted or claimed; newest first.</p>
+      <div class="card"><h2 data-i18n="log.checks">Check results</h2><div id="diagnostics-list"></div></div>
+      <div class="card"><h2 data-i18n="log.errors">Recent errors</h2><div id="diagnostics-errors"></div></div>
       <div class="card"><div id="log"></div></div>
     </section>
 

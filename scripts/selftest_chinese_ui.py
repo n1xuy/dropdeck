@@ -23,12 +23,15 @@ from dropdeck.web.page import APP_JS, PAGE, STYLES_CSS
 def test_bilingual_ui_defaults_to_english():
     import re
     assert 'lang="en"' in PAGE
-    for phrase in ("Mine board", "Inventory", "Accounts", "Why isn't it progressing?",
-                   "Activity log", "Settings", "Claim all ready",
-                   "Today's summary", "Test notification",
+    for phrase in ("Mine board", "Inventory", "Accounts",
+                   "Activity log", "Check results", "Recent errors", "Settings",
+                   "Claim all ready", "Today's summary", "Test notification",
                    "Enable protection", "Daily watch limit", "Claim policy",
                    "Theme", "Language", "Watchlist", "Light mode", "Dark mode"):
         assert phrase in PAGE, f"missing label: {phrase}"
+    for removed in ("Why isn't it progressing?", "nav.diagnose", "diagnose.title",
+                    "diagnose.lede", "diagnose.browser"):
+        assert removed not in PAGE and removed not in APP_JS, f"diagnose leftover: {removed}"
     assert "Settings &amp; backup" not in PAGE
     assert "settings.backupNow" not in PAGE
     assert 'id="backup-list"' not in PAGE
@@ -42,7 +45,7 @@ def test_bilingual_ui_defaults_to_english():
     assert 'data-setting="engine"' in PAGE
     assert 'value="auto"' in PAGE and 'value="http"' in PAGE
     assert 'data-i18n=' in PAGE
-    for phrase in ("挂机看板", "掉落仓库", "账号登录", "为什么没在涨", "运行日志",
+    for phrase in ("挂机看板", "掉落仓库", "账号登录", "运行日志",
                    "一键领取全部", "今日小结", "测试桌面通知",
                    "免打扰", "每日观看上限", "领取策略", "界面主题", "切换主题",
                    "浅色模式", "深色模式", "关注列表"):
@@ -144,7 +147,7 @@ def test_cdp_origin_and_cookie_domain_isolation():
 def test_launcher_and_docs_exist():
     assert (ROOT / "启动DropDeck.cmd").is_file()
     doc = (ROOT / "README_CN.md").read_text(encoding="utf-8")
-    for phrase in ("启动DropDeck.cmd", "为什么没在涨", "HttpEngine", "安全说明"):
+    for phrase in ("启动DropDeck.cmd", "运行日志", "HttpEngine", "安全说明"):
         assert phrase in doc, f"missing doc section: {phrase}"
     assert STYLES_CSS
     print("  ok  test_launcher_and_docs_exist")

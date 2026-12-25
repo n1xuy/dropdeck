@@ -207,6 +207,17 @@ def test_connect_required_inventory_shows_link_account():
     assert 'startsWith("https://")' in APP_JS
 
 
+def test_diagnostics_live_in_activity_log():
+    assert 'id="section-diagnose"' not in PAGE
+    assert 'data-go="diagnose"' not in PAGE
+    start = PAGE.index('id="section-log"')
+    end = PAGE.index("</section>", start)
+    log_section = PAGE[start:end]
+    for element_id in ("diagnostics-list", "diagnostics-errors", "log"):
+        assert f'id="{element_id}"' in log_section, f"{element_id} must move to Activity log"
+    assert "diagnostics-browser" not in APP_JS
+
+
 def test_inventory_filters_to_watched_and_claimed():
     js = APP_JS.index("function renderInventory")
     body = APP_JS[js:js + 1800]

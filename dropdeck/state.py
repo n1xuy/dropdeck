@@ -195,7 +195,7 @@ def _diagnostics(store: Store, cfg: Config, resolved: dict[Platform, Miner],
         for r in store.conn.execute(
             "SELECT ts, platform, kind, detail FROM decisions WHERE kind IN "
             "('engine_error','engine_unhealthy','refresh_failed','tick_error','stall_abandon',"
-            "'engine_challenged','claim_failed','heartbeat_fallback') ORDER BY id DESC LIMIT 8"
+            "'engine_challenged','claim_failed') ORDER BY id DESC LIMIT 8"
         ).fetchall()
     ]
     return {

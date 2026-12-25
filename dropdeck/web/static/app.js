@@ -11,7 +11,6 @@ const I18N = {
     "nav.mine": "Mine board",
     "nav.inventory": "Inventory",
     "nav.accounts": "Accounts",
-    "nav.diagnose": "Why isn't it progressing?",
     "nav.log": "Activity log",
     "nav.settings": "Settings",
     "pill.twitch": "Twitch · Idle",
@@ -40,13 +39,10 @@ const I18N = {
     "accounts.title": "Accounts",
     "accounts.lede": "DropDeck never collects your password: clicking \"Sign in\" opens a normal Chrome window. Complete the Twitch / Kick sign-in yourself (including CAPTCHA and two-factor), and leave the window open until \"Sign-in saved\" appears. Cookies are stored only on this computer in <code>%APPDATA%\\dropdeck\\sessions</code> and are never uploaded.",
     "accounts.tip": "<b>Sign-in tips:</b> After signing in to Twitch, return to the DropDeck page and wait for credentials to be saved. For Kick, complete any verification normally. If sign-in gets stuck, click \"Refresh\" or restart DropDeck and try again.",
-    "diagnose.title": "Why isn't it progressing?",
-    "diagnose.lede": "These are the step-by-step health checks and recent errors. Follow the hints — no command line needed.",
-    "diagnose.checks": "Check results",
-    "diagnose.errors": "Recent errors",
-    "diagnose.browser": "Browser status",
     "log.title": "Activity log",
-    "log.lede": "Records why each channel was selected, paused, restarted or claimed; newest first.",
+    "log.lede": "Health checks, recent errors, and why each channel was selected, paused, restarted or claimed; newest first.",
+    "log.checks": "Check results",
+    "log.errors": "Recent errors",
     "settings.title": "Settings",
     "settings.lede": "Every change takes effect immediately and is saved in the local config file.",
     "settings.modeHeading": "Auto-run drops (connected games first)",
@@ -234,7 +230,6 @@ const I18N = {
     "nav.mine": "挂机看板",
     "nav.inventory": "掉落仓库",
     "nav.accounts": "账号登录",
-    "nav.diagnose": "为什么没在涨",
     "nav.log": "运行日志",
     "nav.settings": "设置",
     "pill.twitch": "Twitch · 空闲",
@@ -263,13 +258,10 @@ const I18N = {
     "accounts.title": "账号登录",
     "accounts.lede": "DropDeck 不会收集密码：点击「登录」后会打开一个普通的 Chrome 窗口，请自己完成 Twitch / Kick 登录（含人机验证与两步验证），留在窗口里直到提示「登录已保存」即可。Cookie 只保存在本机的 <code>%APPDATA%\\dropdeck\\sessions</code>，不会上传。",
     "accounts.tip": "<b>登录小提示：</b>Twitch 登录后请回到 DropDeck 页面等待凭据保存；Kick 若出现验证，按正常网页操作通过即可。若登录卡住，可先点「刷新数据」或重启 DropDeck 再试。",
-    "diagnose.title": "为什么没在涨？",
-    "diagnose.lede": "下面是逐项体检结果和最近异常，按提示处理即可；不需要查看命令行也能看懂。",
-    "diagnose.checks": "体检结果",
-    "diagnose.errors": "最近异常",
-    "diagnose.browser": "浏览器状态",
     "log.title": "运行日志",
-    "log.lede": "记录每次选频道、暂停、重启与领取的原因，最新的在最上面。",
+    "log.lede": "体检结果、最近异常，以及每次选频道、暂停、重启与领取的原因，最新的在最上面。",
+    "log.checks": "体检结果",
+    "log.errors": "最近异常",
     "settings.title": "设置",
     "settings.lede": "所有改动立即生效并保存在本机配置文件中。",
     "settings.modeHeading": "自动跑掉落（已连接游戏优先）",
@@ -524,7 +516,7 @@ function minutesText(sec) {
 
 /* ------------------------------------------------------------- navigation */
 function show(section) {
-  const known = ["mine", "inventory", "accounts", "diagnose", "log", "settings"];
+  const known = ["mine", "inventory", "accounts", "log", "settings"];
   if (!known.includes(section)) section = "mine";
   for (const el of document.querySelectorAll("section[id^=section-]")) {
     el.hidden = el.id !== "section-" + section;
