@@ -24,16 +24,11 @@ INT_SETTINGS: dict[str, tuple[int, int]] = {
     "miner.restart_attempts": (0, 5),
     "miner.challenge_backoff_s": (10, 3600),
     "miner.unhealthy_ticks": (1, 10),
-    "miner.heartbeat_grace_minutes": (0, 30),
-    "miner.heartbeat_fallback_minutes": (2, 30),
     "guard.daily_minutes_limit": (0, 1440),
-    "guard.tab_reload_minutes": (0, 360),
-    "guard.memory_limit_mib": (0, 8192),
 }
 BOOL_SETTINGS = (
     "accounts.twitch.enabled", "accounts.kick.enabled",
     "guard.enabled", "guard.stop_when_all_claimed", "guard.notifications",
-    "miner.twitch_heartbeat", "miner.kick_websocket",
 )
 TIME_SETTINGS = ("guard.quiet_start", "guard.quiet_end")
 CHOICE_SETTINGS = {
@@ -43,7 +38,7 @@ CHOICE_SETTINGS = {
     "watch_mode": ("manual", "connected", "all"),
     "ui.theme": ("light", "dark"),
 }
-ENGINE_SETTINGS = ("auto", "browser", "http")
+ENGINE_SETTINGS = ("auto", "http")
 
 
 def _clean(arg: Any) -> str:

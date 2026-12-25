@@ -67,46 +67,6 @@ class Miner:
         self._progress_marker = (0, self.clock())
         self._challenge_until = 0.0
         self._engine_restarts = 0
-        self._heartbeat_blocked_until = 0.0
-        self.last_verified_at: float | None = None  # set by the service after a successful progress refresh
-
-    # ------------------------------------------------------------------ engine choice
-
-    def _engine_mode(self, campaign: Campaign) -> str:
-        """Auto picks the low-memory engine per platform unless disabled or on cooldown."""
-        if self.cfg.engine == "auto" and self.clock() >= self._heartbeat_blocked_until:
-            if (campaign.platform is Platform.TWITCH
-                    and bool(self.cfg.miner.get("twitch_heartbeat", True))):
-                return "twitch_heartbeat"
-            if (campaign.platform is Platform.KICK
-                    and bool(self.cfg.miner.get("kick_websocket", True))):
-                return "kick_websocket"
-        return self.cfg.engine
-
-    def _switch_to_browser(self, campaign: Campaign, channel: str,
-                           reason: str, detail: str) -> None:
-        """Fall back from Twitch heartbeat to real browser playback without dropping the session."""
-        try:
-            if self.engine is not None:
-                self.engine.stop()
-            engine = self.engine_factory(self.cfg.engine)
-            engine.start(campaign.platform, channel)
-        except Exception as exc:  # noqa: BLE001 - normal unhealthy handling takes over
-            self.engine = None
-            self.store.decide(campaign.platform, "engine_error",
-                              {"fallback": reason, "error": str(exc)},
-                              campaign_id=campaign.campaign_id)
-            return
-        self.engine = engine
-        self._unhealthy_streak = 0
-        self._engine_restarts = 0
-        self.stall_restarts = 0
-        self._progress_marker = (self.status.minutes_mined, self.clock())
-        self._heartbeat_blocked_until = self.clock() + 1800.0
-        self.status.detail = f"{engine.name} engine (心跳已回退)"
-        self.store.decide(campaign.platform, "heartbeat_fallback",
-                          {"channel": channel, "reason": reason, "detail": detail},
-                          campaign_id=campaign.campaign_id)
 
     # ------------------------------------------------------------------ selection
 
@@ -193,8 +153,7 @@ class Miner:
     # ------------------------------------------------------------------ lifecycle
 
     def start_watching(self, campaign: Campaign, channel: Channel) -> None:
-        mode = self._engine_mode(campaign)
-        expected = self.engine_factory(mode)
+        expected = self.engine_factory(self.cfg.engine)
         self.engine = expected
         reward = campaign.active_reward
         minutes_start = reward.minutes_mined if reward else 0
@@ -360,17 +319,8 @@ class Miner:
             if self._unhealthy_streak < int(self.cfg.miner.get("unhealthy_ticks", 2)):
                 return self.status       # one bad sample is usually a reload or a GC pause
             self._unhealthy_streak = 0
-            # Heartbeat relies on Twitch's private protocol: a failure means real playback,
-            # not a penalty on the channel.
-            if getattr(self.engine, "name", "") in ("twitch_heartbeat", "kick_websocket"):
-                detail = getattr(self.engine, "detail", None)
-                self._switch_to_browser(
-                    campaign, channel, "heartbeat_unhealthy",
-                    detail() if callable(detail) else "heartbeat unhealthy",
-                )
-                return self.status
-            # The stream may well be fine - a crashed page, a locked profile or a killed
-            # browser all look identical here. Restart the engine before blaming the channel.
+            # The stream may well be fine - a failed watch loop looks the same as a dead
+            # channel. Restart the engine before blaming the channel.
             if self._engine_restarts < int(self.cfg.miner.get("restart_attempts", 1)):
                 self._engine_restarts += 1
                 self.store.decide(campaign.platform, "engine_restart",
@@ -394,14 +344,6 @@ class Miner:
             self.stop_watching(f"engine unhealthy (cooldown {minutes}m)")
             return self.status
 
-        if getattr(self.engine, "name", "") in ("twitch_heartbeat", "kick_websocket"):
-            detail_fn = getattr(self.engine, "detail", None)
-            if callable(detail_fn):
-                try:
-                    self.status.detail = detail_fn()
-                except Exception:  # noqa: BLE001 - status text must never break watching
-                    pass
-
         # 3. has the server moved? (progress is refreshed elsewhere; here we only detect stalls)
         reward = campaign.active_reward
         if reward is not None:
@@ -412,23 +354,6 @@ class Miner:
                 self.stall_restarts = 0
             else:
                 stalled_for = (self.clock() - marker_at) / 60.0
-                # Official progress is checked separately. If the heartbeat stops earning
-                # minutes, switch to real playback before the channel gets penalised.
-                grace = float(self.cfg.miner.get("heartbeat_grace_minutes", 2))
-                fallback_min = float(self.cfg.miner.get("heartbeat_fallback_minutes", 4))
-                verify_s = float(self.cfg.miner.get("progress_verify_s", 120))
-                verified_fresh = (self.last_verified_at is None
-                                  or self.clock() - self.last_verified_at <= verify_s + 30)
-                if (getattr(self.engine, "name", "") in ("twitch_heartbeat", "kick_websocket")
-                        and verified_fresh
-                        and self.status.watching_since is not None
-                        and self.clock() - self.status.watching_since >= grace * 60
-                        and stalled_for >= fallback_min):
-                    self._switch_to_browser(
-                        campaign, channel, "progress_stalled",
-                        f"no official progress for {stalled_for:.1f}m",
-                    )
-                    return self.status
                 limit = float(self.cfg.miner.get("stall_minutes", 10))
                 if stalled_for >= limit:
                     if self.stall_restarts < int(self.cfg.miner.get("restart_attempts", 1)):

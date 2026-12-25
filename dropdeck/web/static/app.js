@@ -23,7 +23,7 @@ const I18N = {
     "refresh": "Refresh",
     "quit": "Quit DropDeck",
     "mine.title": "Mine board",
-    "mine.lede": "By default the pure-Python HttpEngine mines Twitch and Kick together without playing video, with independent timers and recovery per platform; heartbeat engines can be enabled in Settings. Switch to \"auto-run connected games\" or \"all games, connected first\" to skip watching campaigns one by one.",
+    "mine.lede": "The pure-Python HttpEngine mines Twitch and Kick together without playing video, with independent timers and recovery per platform. Switch to \"auto-run connected games\" or \"all games, connected first\" to skip watching campaigns one by one.",
     "mine.modeTitle": "Auto-run drops",
     "mine.switchMode": "Change mode",
     "mine.summaryTitle": "Today's summary",
@@ -70,8 +70,6 @@ const I18N = {
     "settings.quietEnd": "Quiet hours end (e.g. 07:00)",
     "settings.dailyLimit": "Daily watch limit (minutes, 0 = unlimited)",
     "settings.stopAllClaimed": "Stop when all watched campaigns are claimed",
-    "settings.tabReload": "Refresh tabs every (minutes, 0 = off)",
-    "settings.memoryLimit": "Reload tabs above memory limit (MiB, 0 = unlimited)",
     "settings.notifications": "Desktop notifications",
     "settings.claimsPolicy": "Claim policy",
     "settings.claims.ask": "Ask before claiming (recommended)",
@@ -84,11 +82,8 @@ const I18N = {
     "settings.language.en": "English",
     "settings.language.zh": "中文",
     "settings.engine": "Engine",
-    "settings.engine.auto": "auto (recommended · pure Python, no Chrome)",
+    "settings.engine.auto": "auto (pure Python · default)",
     "settings.engine.http": "http (pure Python)",
-    "settings.engine.browser": "browser (Chrome fallback)",
-    "settings.twitchHb": "Twitch low-memory heartbeat (no video; falls back to real playback on errors)",
-    "settings.kickWs": "Kick video-free heartbeat (WebSocket, no video; falls back to real playback on errors)",
     "settings.save": "Save settings",
     "settings.advancedHeading": "Advanced: watch settings (usually unchanged)",
     "settings.healthTick": "Check interval (seconds)",
@@ -98,8 +93,6 @@ const I18N = {
     "settings.restartAttempts": "Restart attempts",
     "settings.challengeBackoff": "CAPTCHA cooldown (seconds)",
     "settings.unhealthyTicks": "Unhealthy tolerance count",
-    "settings.hbGrace": "Heartbeat startup grace (minutes)",
-    "settings.hbFallback": "Heartbeat no-progress fallback (minutes)",
     "settings.twitchEnabled": "Enable Twitch",
     "settings.kickEnabled": "Enable Kick",
     "settings.saveAdvanced": "Save advanced settings",
@@ -163,8 +156,6 @@ const I18N = {
     "summary.watched": "Watched today",
     "summary.claimed": "Claimed today",
     "summary.errors": "Errors today",
-    "summary.chromeMemory": "Chrome memory",
-    "summary.notRunning": "Not running",
     "summary.claimedCount": "{n}",
     "summary.errorsCount": "{n}",
     "summary.pausedChip": "Paused: {reason}",
@@ -186,10 +177,6 @@ const I18N = {
     "diagnose.problems": "{n} checks need attention",
     "diagnose.allGood": "All good, watching your watchlist",
     "diagnose.noErrors": "No recent errors.",
-    "diagnose.tabs": "Tabs",
-    "diagnose.processes": "Chrome processes",
-    "diagnose.memory": "Memory used",
-    "diagnose.engine": "Engine",
     "log.empty": "Nothing yet.<br>Reasons for channel picks, pauses and claims appear here.",
     "accounts.waiting": "Waiting for browser sign-in…",
     "accounts.signInAgain": "Sign in again",
@@ -216,9 +203,6 @@ const I18N = {
     "settings.disabled": "Disabled",
     "settings.platformWatch": "{platform} watch",
     "settings.engine.autoPlain": "auto (pure Python HttpEngine, no Chrome)",
-    "settings.engine.autoHbBoth": "auto (pure Python · Twitch/Kick heartbeat, falls back on errors)",
-    "settings.engine.autoHbTwitch": "auto (pure Python · Twitch heartbeat)",
-    "settings.engine.autoHbKick": "auto (pure Python · Kick heartbeat)",
     "settings.rowMode": "Run mode",
     "settings.rowPriority": "Preferred games",
     "settings.rowPriorityDefault": "Ending soon first",
@@ -227,9 +211,6 @@ const I18N = {
     "pill.idlePlatform": "{platform} · Idle",
     "pill.disconnected": "{platform} · Disconnected",
     "pill.livePlatform": "{platform} · {channel}",
-    "engine.autoBoth": "Pure Python · both heartbeats",
-    "engine.autoTwitch": "Pure Python · Twitch heartbeat",
-    "engine.autoKick": "Pure Python · Kick heartbeat",
     "engine.autoHttp": "Pure Python · HttpEngine",
     "engine.mode": "Engine {mode}",
     "modeDesc.manual": "Current: watchlist only (manual) · {n} pinned campaign(s){priority}",
@@ -265,7 +246,7 @@ const I18N = {
     "refresh": "刷新数据",
     "quit": "退出 DropDeck",
     "mine.title": "挂机看板",
-    "mine.lede": "默认用纯 Python HttpEngine 免播放同时跑 Twitch 与 Kick，两个平台独立计时长、独立恢复；也可在设置里开启心跳引擎。可切换「自动跑已连接游戏」或「跑全部游戏，已连接优先」，无需逐个关注活动。",
+    "mine.lede": "用纯 Python HttpEngine 免播放同时跑 Twitch 与 Kick，两个平台独立计时长、独立恢复。可切换「自动跑已连接游戏」或「跑全部游戏，已连接优先」，无需逐个关注活动。",
     "mine.modeTitle": "自动跑掉落",
     "mine.switchMode": "切换模式",
     "mine.summaryTitle": "今日小结",
@@ -312,8 +293,6 @@ const I18N = {
     "settings.quietEnd": "免打扰结束（如 07:00）",
     "settings.dailyLimit": "每日观看上限（分钟，0 = 不限）",
     "settings.stopAllClaimed": "关注活动全部领完自动停止",
-    "settings.tabReload": "定时刷新标签（分钟，0 = 关闭）",
-    "settings.memoryLimit": "内存上限触发刷新（MiB，0 = 不限）",
     "settings.notifications": "桌面通知",
     "settings.claimsPolicy": "领取策略",
     "settings.claims.ask": "询问后领取（推荐）",
@@ -326,11 +305,8 @@ const I18N = {
     "settings.language.en": "English",
     "settings.language.zh": "中文",
     "settings.engine": "引擎",
-    "settings.engine.auto": "auto（推荐 · 纯 Python，不启动 Chrome）",
+    "settings.engine.auto": "auto（纯 Python · 默认）",
     "settings.engine.http": "http（纯 Python）",
-    "settings.engine.browser": "browser（Chrome 回退）",
-    "settings.twitchHb": "Twitch 省内存心跳（不播视频，异常自动回退真播）",
-    "settings.kickWs": "Kick 免播放心跳（WebSocket，不播视频，异常自动回退真播）",
     "settings.save": "保存设置",
     "settings.advancedHeading": "高级：看护参数（一般无需改动）",
     "settings.healthTick": "检查间隔（秒）",
@@ -340,8 +316,6 @@ const I18N = {
     "settings.restartAttempts": "重启次数",
     "settings.challengeBackoff": "人机验证冷却（秒）",
     "settings.unhealthyTicks": "异常容忍次数",
-    "settings.hbGrace": "心跳起步宽限（分钟）",
-    "settings.hbFallback": "心跳无进度回退真播（分钟）",
     "settings.twitchEnabled": "Twitch 启用",
     "settings.kickEnabled": "Kick 启用",
     "settings.saveAdvanced": "保存高级设置",
@@ -405,8 +379,6 @@ const I18N = {
     "summary.watched": "今日观看",
     "summary.claimed": "今日领取",
     "summary.errors": "今日异常",
-    "summary.chromeMemory": "Chrome 内存",
-    "summary.notRunning": "未启动",
     "summary.claimedCount": "{n} 个",
     "summary.errorsCount": "{n} 次",
     "summary.pausedChip": "已暂停：{reason}",
@@ -428,10 +400,6 @@ const I18N = {
     "diagnose.problems": "发现 {n} 项需要注意",
     "diagnose.allGood": "一切正常，正在按关注列表观看",
     "diagnose.noErrors": "最近没有异常记录。",
-    "diagnose.tabs": "标签数",
-    "diagnose.processes": "Chrome 进程",
-    "diagnose.memory": "内存占用",
-    "diagnose.engine": "引擎",
     "log.empty": "还没有记录。<br>选频道、暂停和领取的原因会显示在这里。",
     "accounts.waiting": "等待浏览器登录…",
     "accounts.signInAgain": "重新登录",
@@ -458,9 +426,6 @@ const I18N = {
     "settings.disabled": "已停用",
     "settings.platformWatch": "{platform} 看护",
     "settings.engine.autoPlain": "auto（纯 Python HttpEngine，不启动 Chrome）",
-    "settings.engine.autoHbBoth": "auto（纯 Python · Twitch/Kick 心跳，异常自动回退）",
-    "settings.engine.autoHbTwitch": "auto（纯 Python · Twitch 心跳）",
-    "settings.engine.autoHbKick": "auto（纯 Python · Kick 心跳）",
     "settings.rowMode": "运行模式",
     "settings.rowPriority": "优先游戏",
     "settings.rowPriorityDefault": "按快结束优先",
@@ -469,9 +434,6 @@ const I18N = {
     "pill.idlePlatform": "{platform} · 空闲",
     "pill.disconnected": "{platform} · 已断开",
     "pill.livePlatform": "{platform} · {channel}",
-    "engine.autoBoth": "纯 Python · 双平台心跳",
-    "engine.autoTwitch": "纯 Python · Twitch 心跳",
-    "engine.autoKick": "纯 Python · Kick 心跳",
     "engine.autoHttp": "纯 Python · HttpEngine",
     "engine.mode": "引擎 {mode}",
     "modeDesc.manual": "当前：仅关注列表（手动） · {n} 个固定活动{priority}",
@@ -835,7 +797,6 @@ function renderInventory(platform, campaigns) {
 function renderSummary(guardState) {
   const s = (guardState && guardState.summary) || {watched_seconds: 0, claimed: 0, errors: 0, sessions: 0};
   const paused = guardState && guardState.reason;
-  const browser = (guardState && guardState.browser) || {};
   const reason = paused ? t("pause." + paused, {}) : "";
   const pauseText = reason === "pause." + paused ? paused : reason;
   setHtml("daily-summary",
@@ -843,7 +804,6 @@ function renderSummary(guardState) {
        <div><span class="faint">${t("summary.watched")}</span><b>${minutesText(s.watched_seconds)}</b></div>
        <div><span class="faint">${t("summary.claimed")}</span><b>${fmt(t("summary.claimedCount", {n: s.claimed}))}</b></div>
        <div><span class="faint">${t("summary.errors")}</span><b>${fmt(t("summary.errorsCount", {n: s.errors}))}</b></div>
-       <div><span class="faint">${t("summary.chromeMemory")}</span><b>${browser.mib ? browser.mib + " MiB" : t("summary.notRunning")}</b></div>
      </div>` +
     (paused ? `<p class="chip ready" style="margin-top:10px">${fmt(t("summary.pausedChip", {reason: pauseText}))}</p>` : ""));
   const pill = $("guard-pill");
@@ -891,14 +851,6 @@ function renderDiagnostics(state) {
          <span class="num faint">${fmt(e.ts)}</span><span class="chip ready">${fmt(e.platform)}</span>
          <span><b>${fmt(e.kind)}</b> · ${fmt(e.detail)}</span></div>`).join("")}</div>`
     : `<div class="empty">${t("diagnose.noErrors")}</div>`);
-
-  const browser = (state.guard && state.guard.browser) || {};
-  setHtml("diagnostics-browser", `<div class="summary-grid">
-      <div><span class="faint">${t("diagnose.tabs")}</span><b>${browser.tabs ?? 0} / 2</b></div>
-      <div><span class="faint">${t("diagnose.processes")}</span><b>${browser.processes ?? 0}</b></div>
-      <div><span class="faint">${t("diagnose.memory")}</span><b>${browser.mib ?? 0} MiB</b></div>
-      <div><span class="faint">${t("diagnose.engine")}</span><b>${fmt(state.engine)}</b></div>
-    </div>`);
 }
 
 function renderLog(decisions) {
@@ -1038,14 +990,8 @@ function renderSettings(state) {
     ask: t("settings.claims.ask"),
     never: t("settings.claims.never"),
   };
-  const hb = state.settings && state.settings.miner && state.settings.miner.twitch_heartbeat;
-  const kw = state.settings && state.settings.miner && state.settings.miner.kick_websocket;
-  let engineText;
-  if (state.engine !== "auto") engineText = fmt(state.engine);
-  else if (hb && kw) engineText = t("settings.engine.autoHbBoth");
-  else if (hb) engineText = t("settings.engine.autoHbTwitch");
-  else if (kw) engineText = t("settings.engine.autoHbKick");
-  else engineText = t("settings.engine.autoPlain");
+  const engineText = state.engine === "auto"
+    ? t("settings.engine.autoPlain") : fmt(state.engine);
   const priorityText = (ui.priority || []).length
     ? ui.priority.map((p) => fmt(priorityEntry(p).name)).join(" → ")
     : t("settings.rowPriorityDefault");
@@ -1067,11 +1013,8 @@ function renderPills(state) {
       : t("pill.idlePlatform", {platform: LABELS[platform]});
     pill.className = "pill" + (watching ? " live" : "");
   }
-  const hb = state.settings && state.settings.miner && state.settings.miner.twitch_heartbeat;
-  const kw = state.settings && state.settings.miner && state.settings.miner.kick_websocket;
   $("engine").textContent = state.engine === "auto"
-    ? (hb && kw ? t("engine.autoBoth") : hb ? t("engine.autoTwitch") : kw ? t("engine.autoKick") : t("engine.autoHttp"))
-    : t("engine.mode", {mode: state.engine});
+    ? t("engine.autoHttp") : t("engine.mode", {mode: state.engine});
   const mode = state.watch_mode || state.settings?.watch_mode || "manual";
   ui.mode = mode;
   const connectedCount = (state.campaigns || []).filter((c) => c.connected === true).length;

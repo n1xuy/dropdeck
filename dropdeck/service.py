@@ -43,8 +43,6 @@ class Service:
         tick_s: float | None = None,
         refresh_s: float | None = None,
         clock: Callable[[], float] = time.time,
-        browser_stats: Callable[[], dict[str, Any]] | None = None,
-        reload_tabs: Callable[[], None] | None = None,
         notify: Callable[[str, str, Any], bool] | None = None,
     ) -> None:
         self.store = store
@@ -66,13 +64,10 @@ class Service:
         self.last_error = ""
         self.auth = AuthFlow()
         self.guard = Guard()
-        self._browser_stats = browser_stats
-        self._reload_tabs = reload_tabs
         self._notify = notify or notify_mod.send
         self._last_decision_id = int(
             store.conn.execute("SELECT COALESCE(MAX(id), 0) FROM decisions").fetchone()[0]
         )
-        self._last_reload = clock()
         self._summary_day = datetime.now().astimezone().date().isoformat()
         self._guard_state: dict[str, Any] = {}
 
@@ -201,9 +196,6 @@ class Service:
         try:
             self.refresh()
             self.last_error = ""
-            # Heartbeat fallback must only judge stalls from fresh official numbers.
-            for miner in self.miners.values():
-                miner.last_verified_at = self.clock()
         except Exception as exc:  # noqa: BLE001
             self.last_error = f"refresh failed: {type(exc).__name__}: {exc}"
             self.store.decide(Platform.KICK, "refresh_failed", {"error": str(exc)})
@@ -236,8 +228,7 @@ class Service:
                 self._notify("DropDeck 需要留意", f"{row['platform']}: {row['kind']}", self.cfg)
 
     def _evaluate_guard(self) -> dict[str, Any]:
-        stats = self._browser_stats() if self._browser_stats else {}
-        self._guard_state = self.guard.evaluate(self.cfg, self.store, stats, self.clock)
+        self._guard_state = self.guard.evaluate(self.cfg, self.store, self.clock)
         return self._guard_state
 
     def _daily_summary(self) -> None:
@@ -273,19 +264,6 @@ class Service:
                 if miner.status.state.value == "Watching":
                     miner.stop_watching("guard:" + reason)
             return
-
-        # Refresh a tab periodically (or when Chrome exceeds the memory ceiling) to keep
-        # long sessions from creeping up in RAM, without restarting the browser.
-        need_reload = state["memory_reload"]
-        minutes = state["tab_reload_minutes"]
-        if minutes > 0 and self.clock() - self._last_reload >= minutes * 60:
-            need_reload = True
-        if need_reload and self._reload_tabs is not None:
-            self._last_reload = self.clock()
-            try:
-                self._reload_tabs()
-            except Exception as exc:  # noqa: BLE001
-                self.store.decide(Platform.KICK, "tab_reload_failed", {"error": str(exc)})
 
         for miner in self.miners.values():
             try:

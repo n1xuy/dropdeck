@@ -135,8 +135,7 @@ def _settings(cfg: Config) -> dict[str, Any]:
         "miner": {key: cfg.miner.get(key) for key in MINER_SETTING_KEYS},
         "guard": {key: guard.get(key) for key in (
             "enabled", "quiet_start", "quiet_end", "daily_minutes_limit",
-            "stop_when_all_claimed", "tab_reload_minutes", "memory_limit_mib",
-            "notifications", "language",
+            "stop_when_all_claimed", "notifications", "language",
         )},
         "claims_policy": cfg.claims_policy,
     }

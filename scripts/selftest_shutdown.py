@@ -4,38 +4,15 @@ how the process dies, and the dashboard offers a confirmed Quit button."""
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from dropdeck import engine as engine_mod
 from dropdeck.miner import Miner, State, stop_mining_if_needed
 from dropdeck.web.page import APP_JS, PAGE
 from dropdeck.web.server import make_server, serve_in_thread
-
-
-def test_kill_job_kills_children_when_job_closed():
-    """A child assigned to a KILL_ON_JOB_CLOSE job dies when the job handle closes,
-    even though nobody asked the child to exit."""
-    if os.name != "nt":
-        print("kill-job: non-Windows, skipped")
-        return
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    job = engine_mod.assign_to_kill_job(child.pid)
-    assert job, "assign_to_kill_job must return a job handle on Windows"
-    time.sleep(0.5)
-    assert child.poll() is None, "child should still be alive while the job is open"
-    engine_mod.close_job(job)          # last handle -> OS kills everything in the job
-    try:
-        child.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        child.kill()
-        raise AssertionError("child survived job close; KILL_ON_JOB_CLOSE not working")
-    print("kill-job: child died with the job")
 
 
 def test_stop_mining_if_needed_stops_any_live_engine():
@@ -112,7 +89,6 @@ def test_quit_button_wired_in_page_script():
 
 
 if __name__ == "__main__":
-    test_kill_job_kills_children_when_job_closed()
     test_stop_mining_if_needed_stops_any_live_engine()
     test_page_has_confirmed_quit_button()
     test_quit_button_wired_in_page_script()

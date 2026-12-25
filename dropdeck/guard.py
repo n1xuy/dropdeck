@@ -1,7 +1,7 @@
 """Human-friendly guardrails and a plain-language daily summary.
 
-All decisions are local and reversible: quiet hours, a daily watch cap, stopping when every
-watched campaign is done, periodic tab refresh and an optional Chrome memory ceiling.
+All decisions are local and reversible: quiet hours, a daily watch cap, and stopping when
+every watched campaign is done.
 """
 
 from __future__ import annotations
@@ -131,7 +131,6 @@ class Guard:
     def __init__(self) -> None:
         self._seen: set[str] = set()
         self.paused_reason: str | None = None
-        self.last_browser_mib: int = 0
 
     def should_notify(self, key: str) -> bool:
         if key in self._seen:
@@ -141,21 +140,13 @@ class Guard:
         self._seen.add(key)
         return True
 
-    def evaluate(self, cfg: Any, store: Any, browser_stats: dict[str, Any],
+    def evaluate(self, cfg: Any, store: Any,
                  clock: CallableClock = time.time) -> dict[str, Any]:
         reason = pause_reason(cfg, store, clock)
         self.paused_reason = reason
-        self.last_browser_mib = int(browser_stats.get("mib") or 0)
-        limit = int(cfg.guard.get("memory_limit_mib") or 0)
         stats = today_stats(store, clock)
         return {
             "paused": reason is not None,
             "reason": reason or "",
             "summary": stats,
-            "browser": browser_stats,
-            "memory_reload": bool(
-                limit > 0 and self.last_browser_mib > limit and reason is None
-            ),
-            "daily_limit": limit,
-            "tab_reload_minutes": int(cfg.guard.get("tab_reload_minutes") or 0),
         }

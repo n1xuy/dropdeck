@@ -273,11 +273,24 @@ def test_kick_watch_loop_stops_when_channel_offline():
 
 
 def test_make_engine_auto_is_http():
-    from dropdeck.engine import make_engine
-    assert make_engine("auto").name == "http"
-    assert make_engine("http").name == "http"
-    assert make_engine("browser").name == "browser"
+    from dropdeck import engine as engine_mod
+    assert engine_mod.make_engine("auto").name == "http"
+    assert engine_mod.make_engine("http").name == "http"
+    assert not hasattr(engine_mod, "BrowserEngine")
+    try:
+        engine_mod.make_engine("browser")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("browser engine should be removed")
     print("  ok  test_make_engine_auto_is_http")
+
+
+def test_browser_heartbeat_modules_removed():
+    root = Path(__file__).resolve().parent.parent / "dropdeck"
+    for name in ("shared_browser.py", "twitch_heartbeat.py", "kick_websocket.py"):
+        assert not (root / name).exists(), f"{name} should be deleted"
+    print("  ok  test_browser_heartbeat_modules_removed")
 
 
 def test_http_engine_lifecycle():
@@ -390,6 +403,7 @@ def main() -> int:
     test_kick_watch_loop_handles_duplicate_cookie_names()
     test_kick_watch_loop_stops_when_channel_offline()
     test_make_engine_auto_is_http()
+    test_browser_heartbeat_modules_removed()
     test_http_engine_lifecycle()
     test_http_engine_unhealthy_without_cycles()
     test_http_engine_challenged_false()

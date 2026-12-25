@@ -118,13 +118,13 @@ def test_watch_strips_quotes():
 def test_settings_are_validated_and_saved():
     store, cfg = _fixtures()
     out = actions.run_action(store, cfg, {"action": "settings", "values": {
-        "engine": "browser",
+        "engine": "http",
         "miner.health_tick_s": 15,
         "accounts.twitch.enabled": False,
     }})
     assert "health_tick_s=15" in out
     reloaded = Config.load()
-    assert reloaded.engine == "browser"
+    assert reloaded.engine == "http"
     assert reloaded.miner["health_tick_s"] == 15
     assert reloaded.platform_enabled("twitch") is False
     assert reloaded.platform_enabled("kick") is True
@@ -133,7 +133,7 @@ def test_settings_are_validated_and_saved():
 
 def test_settings_reject_bad_values():
     store, cfg = _fixtures()
-    for values in ({"engine": "selenium"}, {"miner.health_tick_s": 1},
+    for values in ({"engine": "selenium"}, {"engine": "browser"}, {"miner.health_tick_s": 1},
                    {"miner.health_tick_s": "abc"}, {"nope": 1}):
         try:
             actions.run_action(store, cfg, {"action": "settings", "values": values})

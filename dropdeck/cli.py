@@ -30,7 +30,7 @@ def _already_running(host: str, port: int) -> bool:
     """True when a DropDeck dashboard already answers on this port.
 
     Double-clicking the desktop shortcut again must only open the existing page: starting a
-    second miner on the same database would send duplicate heartbeats and actions.
+    second miner on the same database would send duplicate watch requests and actions.
     """
     import json
     import urllib.request
@@ -78,19 +78,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
         run_auto_claim(store, cfg)
 
-    from .shared_browser import SharedBrowser
-
-    def browser_stats():
-        return SharedBrowser.instance().stats()
-
-    def reload_active_tabs():
-        browser = SharedBrowser.instance()
-        for platform, miner in miners.items():
-            if miner.status.state.value == "Watching" and browser.has_tab(platform):
-                browser.reload_tab(platform)
-
-    service = Service(store, cfg, miners, refresh=refresh, claim=auto_claim,
-                      browser_stats=browser_stats, reload_tabs=reload_active_tabs)
+    service = Service(store, cfg, miners, refresh=refresh, claim=auto_claim)
     try:
         server = make_server(service, host=args.host, port=args.port)
     except OSError as exc:
@@ -101,7 +89,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     host, port = server.server_address[:2]
     url = f"http://{host}:{port}/"
     serve_in_thread(server)
-    print("DropDeck 已启动（默认 Twitch / Kick 双平台免播放心跳，异常自动回退真播）")
+    print("DropDeck 已启动（纯 Python HttpEngine，同时运行 Twitch 与 Kick）")
     print(f"管理页面：{url}")
     print("按 Ctrl+C 或在页面点击「退出」即可停止。")
     if not args.no_browser:

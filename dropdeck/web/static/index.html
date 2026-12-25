@@ -37,7 +37,7 @@
 
     <section id="section-mine">
       <h1 data-i18n="mine.title">Mine board</h1>
-      <p class="lede" data-i18n="mine.lede">By default the pure-Python HttpEngine mines Twitch and Kick together without playing video, with independent timers and recovery per platform; heartbeat engines can be enabled in Settings. Switch to "auto-run connected games" or "all games, connected first" to skip watching campaigns one by one.</p>
+      <p class="lede" data-i18n="mine.lede">The pure-Python HttpEngine mines Twitch and Kick together without playing video, with independent timers and recovery per platform. Switch to "auto-run connected games" or "all games, connected first" to skip watching campaigns one by one.</p>
       <div class="card" id="mode-card"><div class="inventory-head">
         <div><h2 style="margin:0" data-i18n="mine.modeTitle">Auto-run drops</h2><div class="muted" id="mode-desc"></div></div>
         <button type="button" class="btn" data-go="settings" data-i18n="mine.switchMode">Change mode</button>
@@ -159,10 +159,6 @@
             <input type="number" id="set-guard-daily_minutes_limit" data-setting="guard.daily_minutes_limit" min="0" max="1440"></div>
           <div class="form-row"><label for="set-guard-stop_when_all_claimed" data-i18n="settings.stopAllClaimed">Stop when all watched campaigns are claimed</label>
             <input type="checkbox" id="set-guard-stop_when_all_claimed" data-setting="guard.stop_when_all_claimed"></div>
-          <div class="form-row"><label for="set-guard-tab_reload_minutes" data-i18n="settings.tabReload">Refresh tabs every (minutes, 0 = off)</label>
-            <input type="number" id="set-guard-tab_reload_minutes" data-setting="guard.tab_reload_minutes" min="0" max="360"></div>
-          <div class="form-row"><label for="set-guard-memory_limit_mib" data-i18n="settings.memoryLimit">Reload tabs above memory limit (MiB, 0 = unlimited)</label>
-            <input type="number" id="set-guard-memory_limit_mib" data-setting="guard.memory_limit_mib" min="0" max="8192"></div>
           <div class="form-row"><label for="set-guard-notifications" data-i18n="settings.notifications">Desktop notifications</label>
             <input type="checkbox" id="set-guard-notifications" data-setting="guard.notifications"></div>
           <div class="form-row"><label for="set-policies-default-claims" data-i18n="settings.claimsPolicy">Claim policy</label>
@@ -183,14 +179,9 @@
             </select></div>
           <div class="form-row"><label for="set-engine" data-i18n="settings.engine">Engine</label>
             <select id="set-engine" data-setting="engine">
-              <option value="auto" data-i18n="settings.engine.auto">auto (recommended · pure Python, no Chrome)</option>
+              <option value="auto" data-i18n="settings.engine.auto">auto (pure Python · default)</option>
               <option value="http" data-i18n="settings.engine.http">http (pure Python)</option>
-              <option value="browser" data-i18n="settings.engine.browser">browser (Chrome fallback)</option>
             </select></div>
-          <div class="form-row"><label for="set-twitch_heartbeat" data-i18n="settings.twitchHb">Twitch low-memory heartbeat (no video; falls back to real playback on errors)</label>
-            <input type="checkbox" id="set-twitch_heartbeat" data-setting="miner.twitch_heartbeat"></div>
-          <div class="form-row"><label for="set-kick_websocket" data-i18n="settings.kickWs">Kick video-free heartbeat (WebSocket, no video; falls back to real playback on errors)</label>
-            <input type="checkbox" id="set-kick_websocket" data-setting="miner.kick_websocket"></div>
         </div>
         <button type="button" class="btn primary" data-act="save-settings" data-act-label="Saving" data-i18n="settings.save">Save settings</button>
         </form>
@@ -213,10 +204,6 @@
             <input type="number" id="set-challenge_backoff_s" data-setting="miner.challenge_backoff_s" min="10" max="3600"></div>
           <div class="form-row"><label for="set-unhealthy_ticks" data-i18n="settings.unhealthyTicks">Unhealthy tolerance count</label>
             <input type="number" id="set-unhealthy_ticks" data-setting="miner.unhealthy_ticks" min="1" max="10"></div>
-          <div class="form-row"><label for="set-heartbeat-grace_minutes" data-i18n="settings.hbGrace">Heartbeat startup grace (minutes)</label>
-            <input type="number" id="set-heartbeat-grace_minutes" data-setting="miner.heartbeat_grace_minutes" min="0" max="30"></div>
-          <div class="form-row"><label for="set-heartbeat-fallback_minutes" data-i18n="settings.hbFallback">Heartbeat no-progress fallback (minutes)</label>
-            <input type="number" id="set-heartbeat-fallback_minutes" data-setting="miner.heartbeat_fallback_minutes" min="2" max="30"></div>
           <div class="form-row"><label for="set-twitch-enabled" data-i18n="settings.twitchEnabled">Enable Twitch</label>
             <input type="checkbox" id="set-twitch-enabled" data-setting="accounts.twitch.enabled"></div>
           <div class="form-row"><label for="set-kick-enabled" data-i18n="settings.kickEnabled">Enable Kick</label>

@@ -35,6 +35,12 @@ def test_bilingual_ui_defaults_to_english():
     assert 'data-setting="guard.language"' in PAGE
     assert 'value="en"' in PAGE and 'value="zh"' in PAGE
     assert 'value="light"' in PAGE and 'value="dark"' in PAGE
+    for removed in ("twitch_heartbeat", "kick_websocket", "guard.tab_reload_minutes",
+                    "guard.memory_limit_mib", "heartbeat_grace_minutes",
+                    "heartbeat_fallback_minutes", 'value="browser"'):
+        assert removed not in PAGE, f"removed setting still present: {removed}"
+    assert 'data-setting="engine"' in PAGE
+    assert 'value="auto"' in PAGE and 'value="http"' in PAGE
     assert 'data-i18n=' in PAGE
     for phrase in ("挂机看板", "掉落仓库", "账号登录", "为什么没在涨", "运行日志",
                    "一键领取全部", "今日小结", "测试桌面通知",
@@ -121,7 +127,7 @@ def test_legacy_theme_values_migrate():
 
 
 def test_cdp_origin_and_cookie_domain_isolation():
-    for name in ("engine.py", "shared_browser.py", "login_window.py", "twitch_integrity.py"):
+    for name in ("login_window.py", "twitch_integrity.py"):
         text = (ROOT / "dropdeck" / name).read_text(encoding="utf-8")
         assert "--remote-allow-origins=*" not in text, f"wildcard CDP origin in {name}"
         assert "--remote-allow-origins=http://127.0.0.1:{port}" in text, f"missing tight origin in {name}"
@@ -138,7 +144,7 @@ def test_cdp_origin_and_cookie_domain_isolation():
 def test_launcher_and_docs_exist():
     assert (ROOT / "启动DropDeck.cmd").is_file()
     doc = (ROOT / "README_CN.md").read_text(encoding="utf-8")
-    for phrase in ("启动DropDeck.cmd", "为什么没在涨", "HttpEngine", "安全说明", "965", "490"):
+    for phrase in ("启动DropDeck.cmd", "为什么没在涨", "HttpEngine", "安全说明"):
         assert phrase in doc, f"missing doc section: {phrase}"
     assert STYLES_CSS
     print("  ok  test_launcher_and_docs_exist")

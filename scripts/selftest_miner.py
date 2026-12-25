@@ -279,7 +279,7 @@ def main() -> int:
     now[0] += 10_000
     miner = Miner(store, cfg2 := Config(data), checker=checker, engine_factory=factory,
                   clock=lambda: now[0])
-    eager = factory("browser")
+    eager = factory("auto")
     eager.alive = False          # unhealthy from the very first tick
     miner.engine_factory = lambda mode: eager
     status = miner.tick()
@@ -289,15 +289,6 @@ def main() -> int:
     assert status.state is State.WATCHING
     kinds_now = [r["kind"] for r in store.decisions(50)]
     assert "engine_unhealthy" not in kinds_now[:1], "warm-up must not be judged as a failure"
-
-    # engine profiles must be unique per instance, so two processes cannot fight over one
-    from dropdeck.engine import new_profile_dir
-
-    first = new_profile_dir(Platform.KICK)
-    second = new_profile_dir(Platform.KICK)
-    print(f"\nprofiles: {first.name} / {second.name}")
-    assert first != second, "every engine needs its own Chrome profile"
-    assert "kick" in first.name
 
     # stop_mining_if_needed closes an open session when the UI exits
     now[0] += 5000

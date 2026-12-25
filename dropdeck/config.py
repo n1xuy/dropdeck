@@ -11,7 +11,7 @@ import yaml
 from . import paths
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "engine": "auto",  # auto | http | browser
+    "engine": "auto",  # auto | http
     "ui": {
         "theme": "light",  # light | dark
     },
@@ -47,10 +47,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "challenge_backoff_s": 120,
         "warmup_s": 60,
         "unhealthy_ticks": 2,
-        "twitch_heartbeat": False,       # opt-in Twitch heartbeat; auto defaults to HttpEngine
-        "kick_websocket": False,         # opt-in Kick WebSocket; auto defaults to HttpEngine
-        "heartbeat_grace_minutes": 2,    # wait before judging heartbeat progress
-        "heartbeat_fallback_minutes": 4, # no official minutes -> fall back to real playback
     },
     "guard": {
         "enabled": True,
@@ -58,8 +54,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "quiet_end": "",            # "07:00" or "" (off)
         "daily_minutes_limit": 0,   # 0 = off
         "stop_when_all_claimed": False,
-        "tab_reload_minutes": 45,   # 0 = off; refreshes a tab without closing Chrome
-        "memory_limit_mib": 0,      # 0 = off; reloads tabs when Chrome exceeds this
         "notifications": True,      # Windows toast on rewards, errors and pauses
         "language": "en",           # en | zh; a saved value always wins
     },
@@ -69,8 +63,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
 MINER_SETTING_KEYS = (
     "health_tick_s", "progress_verify_s", "stall_minutes", "warmup_s",
     "restart_attempts", "challenge_backoff_s", "unhealthy_ticks",
-    "twitch_heartbeat", "kick_websocket", "heartbeat_grace_minutes",
-    "heartbeat_fallback_minutes",
 )
 
 
@@ -150,7 +142,7 @@ class Config:
 
     @property
     def engine(self) -> str:
-        return str(self.data.get("engine", "auto"))
+        return "http" if str(self.data.get("engine", "auto")).strip().lower() == "http" else "auto"
 
     @property
     def miner(self) -> dict[str, Any]:

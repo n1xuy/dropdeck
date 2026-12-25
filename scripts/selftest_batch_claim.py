@@ -87,7 +87,6 @@ def test_guard_and_claim_settings_validation():
     out = actions.run_action(store, cfg, {"action": "settings", "values": {
         "guard.quiet_start": "23:00", "guard.quiet_end": "07:00",
         "guard.daily_minutes_limit": 120, "guard.stop_when_all_claimed": True,
-        "guard.tab_reload_minutes": 30, "guard.memory_limit_mib": 700,
         "guard.notifications": False, "policies.default.claims": "auto",
     }})
     assert "quiet_start=23:00" in out

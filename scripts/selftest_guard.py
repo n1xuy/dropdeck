@@ -88,13 +88,9 @@ def test_daily_limit_and_all_done():
 def test_guard_state_and_notification_dedup():
     store, cfg = _fixture()
     guard = Guard()
-    out = guard.evaluate(cfg, store, {"mib": 640, "tabs": 2})
+    out = guard.evaluate(cfg, store)
+    assert set(out) == {"paused", "reason", "summary"}
     assert out["paused"] is False
-    assert out["browser"]["mib"] == 640
-    assert out["memory_reload"] is False
-    cfg.data["guard"]["memory_limit_mib"] = 500
-    out = guard.evaluate(cfg, store, {"mib": 640, "tabs": 2})
-    assert out["memory_reload"] is True
     assert guard.should_notify("claim:r1") is True
     assert guard.should_notify("claim:r1") is False
     assert guard.should_notify("claim:r2") is True
