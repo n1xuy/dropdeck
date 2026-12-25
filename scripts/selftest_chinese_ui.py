@@ -161,6 +161,14 @@ def test_readme_matches_the_current_engine():
     assert "HttpEngine" in doc
 
 
+def test_docs_describe_one_click_launcher():
+    en = (ROOT / "README.md").read_text(encoding="utf-8")
+    zh = (ROOT / "README_CN.md").read_text(encoding="utf-8")
+    assert "DropDeck.bat" in en and "double-click" in en.lower()
+    assert "DropDeck.bat" in zh and "双击" in zh
+    assert "启动DropDeck.cmd" in zh
+
+
 
 
 def main() -> int:

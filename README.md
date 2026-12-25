@@ -5,35 +5,28 @@
 A local web dashboard for farming Twitch and Kick drop campaigns: sign in, pick the
 campaigns you want, and the pure-Python HttpEngine keeps the watch time ticking.
 
-## Install (first time)
+## Quick start (double-click, no terminal)
 
 Requirements: Windows, Python 3.11+ (tick "Add python.exe to PATH" when installing),
 and Google Chrome or Microsoft Edge.
 
-```cmd
-git clone https://github.com/n1xuy/dropdeck.git
-cd dropdeck
-install.cmd
-```
+1. Download or clone this folder.
+2. Double-click `DropDeck.bat`. No terminal commands or PATH changes are needed.
+   On first run it creates `.venv`, installs the dependencies, starts the dashboard on
+   <http://127.0.0.1:8787/>, and opens it in your browser.
+3. Double-click `DropDeck.bat` again later to start it. If DropDeck is already running,
+   it opens the existing dashboard instead of starting a second copy.
+4. Stop it with the **Quit DropDeck** button in the page (asks for confirmation), or
+   Ctrl+C in the console. Either way every browser it opened is closed.
 
-`install.cmd` creates the virtualenv, installs the dependencies and puts `drops` on
-your PATH (shim in `%LOCALAPPDATA%\DropDeck\bin` — it does not touch your system
-Python). Open a **new** terminal afterwards. Re-run it if you move the folder.
+The legacy `启动DropDeck.cmd` shortcut calls `DropDeck.bat` too.
 
-Manual alternative: `python -m venv .venv && .venv\Scripts\pip install .`
+CLI options (optional): `DropDeck.bat --port 8788 --no-browser`, `--host 127.0.0.1`.
 
-## Run
-
-```cmd
-.venv\Scripts\drops
-```
-
-(or `python -m dropdeck` — same thing). That starts the dashboard on
-<http://127.0.0.1:8787/>, opens it in your browser, and runs the miner in the same
-process. Stop it with the **Quit DropDeck** button in the page (asks for confirmation),
-or Ctrl+C in the console. Either way every browser it opened is closed.
-
-Options: `--port 8788`, `--no-browser`, `--host 127.0.0.1`.
+For terminal users, `install.cmd` is still available: it creates the same `.venv`,
+installs dependencies, and puts `drops` on your PATH (shim in
+`%LOCALAPPDATA%\DropDeck\bin`; open a new terminal afterwards). Manual alternative:
+`python -m venv .venv && .venv\Scripts\pip install .`.
 
 ## Using the dashboard
 
