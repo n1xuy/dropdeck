@@ -88,6 +88,15 @@ def _post(url: str, payload: bytes) -> tuple[int, str]:
         return exc.code, exc.read().decode("utf-8")
 
 
+def _post_headers(url: str, payload: bytes, headers: dict[str, str]) -> tuple[int, str]:
+    request = urllib.request.Request(url, data=payload, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read().decode("utf-8")
+
+
 def test_state_endpoint_returns_the_snapshot():
     service, store = _fixtures()
     service.tick()
@@ -390,6 +399,31 @@ def test_action_endpoint_saves_settings():
         assert status == 200, (status, body)
         assert json.loads(body)["ok"] is True
         assert service.snapshot()["settings"]["miner"]["stall_minutes"] == 15
+    finally:
+        server.shutdown()
+        store.close()
+
+
+def test_action_endpoint_blocks_cross_origin_and_non_json():
+    service, store = _fixtures()
+    server, _thread, base = _start(service)
+    payload = json.dumps({"action": "shutdown"}).encode()
+    try:
+        status, _body = _post_headers(base + "/api/action", payload,
+                                      {"Content-Type": "text/plain"})
+        assert status == 415, status
+        status, _body = _post_headers(base + "/api/action", payload,
+                                      {"Content-Type": "application/json",
+                                       "Origin": "https://evil.example"})
+        assert status == 403, status
+        status, _body = _post_headers(base + "/api/action", payload,
+                                      {"Content-Type": "application/json",
+                                       "Host": "evil.example"})
+        assert status == 403, status
+        # A same-origin request still reaches normal action validation (unknown -> 400).
+        status, _body = _post_headers(base + "/api/action", payload,
+                                      {"Content-Type": "application/json", "Origin": base})
+        assert status == 400, status
     finally:
         server.shutdown()
         store.close()

@@ -88,6 +88,7 @@ class Service:
 
     def stop(self) -> None:
         self._running = False
+        self.auth.cancel()
 
     def request_shutdown(self) -> None:
         """The Quit button: stop serving, stop mining, let the launcher clean up."""

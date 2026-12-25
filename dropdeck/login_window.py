@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Any
 
 from . import paths
-from .auth import _chrome_candidates, domain_matches, save_session
+from .auth import domain_matches, find_browser, save_session
 from .cdp import CDP, free_port, wait_for_cdp
 from .twitch_integrity import decode_integrity_expiry
 from .models import Platform
@@ -110,13 +111,28 @@ def _relevant(cookies: list[dict[str, Any]], platform: Platform) -> list[dict[st
             if domain_matches(platform, str(cookie.get("domain") or ""))]
 
 
+def _check_cancel(cancel: threading.Event | None) -> None:
+    if cancel is not None and cancel.is_set():
+        raise LoginWindowError("sign-in cancelled")
+
+
+def _wait_or_cancel(seconds: float, cancel: threading.Event | None) -> None:
+    if cancel is not None:
+        if cancel.wait(seconds):
+            raise LoginWindowError("sign-in cancelled")
+        return
+    time.sleep(seconds)
+
+
 def open_login_window(platform: Platform, timeout_s: int = 1800,
-                      profile: Path | None = None) -> tuple[Path, dict[str, Any]]:
-    """Blocking: opens a plain Chrome window, waits for sign-in, harvests, saves the session."""
+                      profile: Path | None = None,
+                      cancel: threading.Event | None = None) -> tuple[Path, dict[str, Any]]:
+    """Blocking: opens a plain Chrome/Edge window, waits for sign-in, harvests the session."""
     paths.ensure_dirs()
-    chrome = next(iter(_chrome_candidates()), None)
-    if not chrome:
-        raise LoginWindowError("Chrome not found - install Chrome")
+    _check_cancel(cancel)
+    browser = find_browser()
+    if not browser:
+        raise LoginWindowError("Chrome or Edge not found - install Chrome or Microsoft Edge")
 
     profile = profile or (paths.BROWSER_DIR / f"window-{platform.value}")
     profile.mkdir(parents=True, exist_ok=True)
@@ -126,7 +142,7 @@ def open_login_window(platform: Platform, timeout_s: int = 1800,
     port = free_port()
     endpoint = f"http://127.0.0.1:{port}"
     executable = [
-        chrome,
+        browser,
         f"--user-data-dir={profile}",
         f"--remote-debugging-port={port}",
         f"--remote-allow-origins=http://127.0.0.1:{port}",
@@ -135,7 +151,7 @@ def open_login_window(platform: Platform, timeout_s: int = 1800,
         "--disable-features=Translate",
         LOGIN_URL[platform],
     ]
-    print(f"\nOpening Chrome for {platform.label} sign-in")
+    print(f"\nOpening browser for {platform.label} sign-in")
     print(f"  window : {profile}")
     print(f"  page   : {LOGIN_URL[platform]}")
     print("\nSign in normally; DropDeck detects the session automatically and closes the window.\n")
@@ -143,7 +159,12 @@ def open_login_window(platform: Platform, timeout_s: int = 1800,
     process = subprocess.Popen(executable, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     cdp: CDP | None = None
     try:
-        ws_url = wait_for_cdp(endpoint)
+        try:
+            ws_url = wait_for_cdp(endpoint, cancel=cancel)
+        except Exception as exc:
+            if cancel is not None and cancel.is_set():
+                raise LoginWindowError("sign-in cancelled") from None
+            raise LoginWindowError(f"the sign-in window could not start: {exc}") from exc
         cdp = CDP(ws_url)
         captured: dict[str, Any] = {"hashes": {}, "headers": {}, "templates": {}}
 
@@ -164,13 +185,23 @@ def open_login_window(platform: Platform, timeout_s: int = 1800,
         waited = 0
         cookies: list[dict[str, Any]] = []
         while time.time() < deadline:
-            cookies = cdp.call("Storage.getCookies").get("cookies", [])
+            _check_cancel(cancel)
+            try:
+                cookies = cdp.call("Storage.getCookies").get("cookies", [])
+            except Exception as exc:
+                if cancel is not None and cancel.is_set():
+                    raise LoginWindowError("sign-in cancelled") from None
+                if process.poll() is not None:
+                    raise LoginWindowError(
+                        "the sign-in window was closed before the session appeared"
+                    ) from exc
+                raise LoginWindowError(f"lost connection to the sign-in window: {exc}") from exc
             _process_events(cdp.drain_events(), captured)
             if _has_session(cookies, platform):
                 break
             if process.poll() is not None:
                 raise LoginWindowError("the sign-in window was closed before the session appeared")
-            time.sleep(1.5)
+            _wait_or_cancel(1.5, cancel)
             waited += 1.5
             if int(waited) % 30 == 0 and waited >= 30:
                 print(f"  waiting for the {platform.label} session cookie "
@@ -182,13 +213,14 @@ def open_login_window(platform: Platform, timeout_s: int = 1800,
         print("session detected. reading cookies and warming the drops page...", flush=True)
         if session and DROPS_PAGES[platform]:
             for url in DROPS_PAGES[platform]:
+                _check_cancel(cancel)
                 try:
                     cdp.call("Page.navigate", {"url": url}, session_id=session)
                 except Exception:
                     continue
                 until = time.time() + 8
                 while time.time() < until:
-                    time.sleep(0.5)
+                    _wait_or_cancel(0.5, cancel)
                     try:
                         cdp.call("Storage.getCookies")   # also drains Network events
                     except Exception:
@@ -219,7 +251,15 @@ def open_login_window(platform: Platform, timeout_s: int = 1800,
             process.wait(timeout=5)
         except Exception:
             if process.poll() is None:
-                process.terminate()
+                try:
+                    process.terminate()
+                    process.wait(timeout=2)
+                except Exception:
+                    pass
+        try:
+            (profile / "lockfile").unlink(missing_ok=True)
+        except OSError:
+            pass
 
     relevant = _relevant([_cookie_from_cdp(c) for c in cookies], platform)
     data: dict[str, Any] = {

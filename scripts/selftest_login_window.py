@@ -8,6 +8,8 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -117,6 +119,138 @@ def test_login_window_does_not_touch_playwright():
     assert "import playwright" not in source and "playwright.sync_api" not in source, \
         "the login window must not import Playwright"
     assert "Runtime." not in source, "no JS injection on the login page"
+
+
+def test_browser_resolver_falls_back_to_edge():
+    from dropdeck import auth, twitch_integrity
+
+    orig_chrome, orig_edge = auth._chrome_candidates, auth._edge_candidates
+    try:
+        auth._chrome_candidates = lambda: []
+        auth._edge_candidates = lambda: [r"C:\Edge\msedge.exe"]
+        assert auth.find_browser() == r"C:\Edge\msedge.exe"
+        auth._chrome_candidates = lambda: [r"C:\Chrome\chrome.exe"]
+        assert auth.find_browser() == r"C:\Chrome\chrome.exe"
+        auth._chrome_candidates = lambda: []
+        auth._edge_candidates = lambda: []
+        assert auth.find_browser() is None
+    finally:
+        auth._chrome_candidates, auth._edge_candidates = orig_chrome, orig_edge
+    for module in (login_window, twitch_integrity):
+        source = Path(module.__file__).read_text(encoding="utf-8")
+        assert "find_browser()" in source, f"{module.__name__} must accept Edge fallback"
+
+
+def test_cancelled_login_window_terminates_browser_and_cleans_lock():
+    profile = Path(tempfile.mkdtemp()) / "profile"
+    cancel = threading.Event()
+
+    class FakeProc:
+        def __init__(self):
+            self.terminated = False
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            self.terminated = True
+
+        def wait(self, timeout=None):
+            return 0
+
+    proc = FakeProc()
+
+    class FakeCDP:
+        def __init__(self, _url):
+            pass
+
+        def call(self, method, *args, **kwargs):
+            if method == "Storage.getCookies":
+                return {"cookies": []}
+            return {}
+
+        def drain_events(self):
+            return []
+
+        def close(self):
+            pass
+
+    def fake_popen(*args, **kwargs):
+        (profile / "lockfile").write_text("x", encoding="utf-8")
+        return proc
+
+    originals = (login_window.subprocess.Popen, login_window.wait_for_cdp, login_window.CDP)
+    login_window.subprocess.Popen = fake_popen
+    login_window.wait_for_cdp = lambda endpoint, **kwargs: "ws://fake"
+    login_window.CDP = FakeCDP
+    failed: dict = {}
+    try:
+        def run():
+            try:
+                login_window.open_login_window(Platform.TWITCH, timeout_s=10,
+                                               profile=profile, cancel=cancel)
+            except Exception as exc:  # noqa: BLE001
+                failed["exc"] = exc
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        time.sleep(0.2)
+        cancel.set()
+        thread.join(3)
+        assert not thread.is_alive(), "cancel must wake the sign-in loop"
+        assert isinstance(failed.get("exc"), login_window.LoginWindowError), failed
+        assert "cancel" in str(failed["exc"]).lower(), failed
+        assert proc.terminated, "cancel must terminate the login browser process"
+        assert not (profile / "lockfile").exists(), "cancel must remove the stale profile lock"
+    finally:
+        for path in (profile / "lockfile",):
+            path.unlink(missing_ok=True)
+        login_window.subprocess.Popen, login_window.wait_for_cdp, login_window.CDP = originals
+
+
+def test_closed_login_window_shows_a_friendly_error():
+    profile = Path(tempfile.mkdtemp()) / "profile"
+
+    class FakeProc:
+        def poll(self):
+            return 0
+
+        def terminate(self):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+    class FakeCDP:
+        def __init__(self, _url):
+            pass
+
+        def call(self, method, *args, **kwargs):
+            if method == "Storage.getCookies":
+                raise ConnectionError("no close frame received or sent")
+            return {"targetInfos": []}
+
+        def drain_events(self):
+            return []
+
+        def close(self):
+            pass
+
+    originals = (login_window.subprocess.Popen, login_window.wait_for_cdp, login_window.CDP)
+    login_window.subprocess.Popen = lambda *args, **kwargs: FakeProc()
+    login_window.wait_for_cdp = lambda endpoint, **kwargs: "ws://fake"
+    login_window.CDP = FakeCDP
+    try:
+        try:
+            login_window.open_login_window(Platform.KICK, timeout_s=5, profile=profile)
+        except login_window.LoginWindowError as exc:
+            assert "closed before the session appeared" in str(exc), str(exc)
+        except Exception as exc:  # noqa: BLE001
+            raise AssertionError(f"expected friendly LoginWindowError, got {exc!r}") from exc
+        else:
+            raise AssertionError("expected LoginWindowError")
+    finally:
+        login_window.subprocess.Popen, login_window.wait_for_cdp, login_window.CDP = originals
 
 
 def main() -> int:

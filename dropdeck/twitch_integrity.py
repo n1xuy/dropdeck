@@ -20,7 +20,7 @@ import uuid
 from typing import Any
 
 from . import paths
-from .auth import _chrome_candidates
+from .auth import find_browser
 from .cdp import CDP, free_port, wait_for_cdp
 
 INTEGRITY_SDK_PAGE = "https://www.twitch.tv/robots.txt"
@@ -80,15 +80,15 @@ def mint_integrity_token(auth_token: str, device_id: str, client_id: str,
     """Return (token, expires_at_epoch_s) or None on any failure."""
     if not auth_token:
         return None
-    chrome = next(iter(_chrome_candidates()), None)
-    if not chrome:
+    browser = find_browser()
+    if not browser:
         return None
     profile = paths.BROWSER_DIR / f"integrity-{uuid.uuid4().hex[:8]}"
     profile.mkdir(parents=True, exist_ok=True)
     port = free_port()
     proc = subprocess.Popen(
         [
-            chrome,
+            browser,
             f"--user-data-dir={profile}",
             f"--remote-debugging-port={port}",
             f"--remote-allow-origins=http://127.0.0.1:{port}",

@@ -27,10 +27,12 @@ def free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def wait_for_cdp(endpoint: str, timeout_s: float = 40.0) -> str:
+def wait_for_cdp(endpoint: str, timeout_s: float = 40.0, cancel: Any = None) -> str:
     """Wait for Chrome's devtools endpoint and return its browser websocket URL."""
     deadline = time.time() + timeout_s
     while time.time() < deadline:
+        if cancel is not None and cancel.is_set():
+            raise CDPError("cancelled")
         try:
             response = httpx.get(f"{endpoint}/json/version", timeout=2.0)
             if response.status_code == 200:
@@ -39,7 +41,11 @@ def wait_for_cdp(endpoint: str, timeout_s: float = 40.0) -> str:
                     return ws
         except Exception:
             pass
-        time.sleep(0.5)
+        if cancel is not None:
+            if cancel.wait(0.5):
+                raise CDPError("cancelled")
+        else:
+            time.sleep(0.5)
     raise CDPError("the browser did not expose a devtools endpoint")
 
 

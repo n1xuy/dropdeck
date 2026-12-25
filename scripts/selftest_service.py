@@ -191,6 +191,15 @@ def test_running_flag_starts_false_and_stop_sets_it():
     store.close()
 
 
+def test_stop_cancels_an_active_sign_in_window():
+    svc, store = _service()
+    calls = []
+    svc.auth.cancel = lambda: calls.append(1)
+    svc.stop()
+    assert calls == [1], calls
+    store.close()
+
+
 def test_step_ticks_the_clock_without_ticking_the_miner():
     now = [1000.0]
     store, cfg, _miner = _fixtures()

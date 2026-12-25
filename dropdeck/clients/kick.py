@@ -37,14 +37,14 @@ class KickClient:
     def __init__(self, session: dict[str, Any] | None = None, store: Store | None = None) -> None:
         session = session or load_session(Platform.KICK)
         if not session:
-            raise KickError("no Kick session - run: drops auth kick")
+            raise KickError("not signed in - use Sign in on the Accounts page")
         self.session = session
         self.store = store
 
         cookies = {c["name"]: c["value"] for c in session.get("cookies", [])
                    if "kick.com" in (c.get("domain") or "")}
         if not cookies:
-            raise KickError("session has no kick.com cookies - run: drops auth kick")
+            raise KickError("Kick session expired - sign in again on the Accounts page")
 
         headers = {
             "Accept": "application/json",

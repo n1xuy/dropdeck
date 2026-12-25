@@ -6,11 +6,13 @@ hand actions to the service thread through its queue.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from urllib.parse import urlsplit
 
 from ..actions import ACTIONS
 from ..service import Service
@@ -19,6 +21,39 @@ from .page import APP_JS, LOGO_PNG, PAGE, STYLES_CSS
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8787
 ACTION_TIMEOUT_S = 30.0
+
+
+def _host_is_loopback(value: str | None) -> bool:
+    """True for a Host header or origin that names this machine's loopback address."""
+    text = (value or "").strip().lower()
+    if not text:
+        return False
+    if "://" in text:
+        text = urlsplit(text).netloc
+    try:
+        host = urlsplit("//" + text).hostname
+    except ValueError:
+        return False
+    if not host:
+        return False
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _origin_allowed(origin: str | None, host_header: str) -> bool:
+    origin = (origin or "").strip()
+    if not origin:
+        return True
+    if origin.lower() == "null":
+        return False
+    parsed = urlsplit(origin)
+    return (parsed.scheme == "http"
+            and _host_is_loopback(parsed.netloc)
+            and parsed.netloc.lower() == host_header.strip().lower())
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -45,6 +80,9 @@ class Handler(BaseHTTPRequestHandler):
     # ---------------------------------------------------------------- routes
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        if not _host_is_loopback(self.headers.get("Host")):
+            self._json(403, {"ok": False, "error": "forbidden host"})
+            return
         if self.path in ("/", "/index.html"):
             self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
             return
@@ -63,6 +101,17 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        host = self.headers.get("Host") or ""
+        if not _host_is_loopback(host):
+            self._json(403, {"ok": False, "error": "forbidden host"})
+            return
+        if not _origin_allowed(self.headers.get("Origin"), host):
+            self._json(403, {"ok": False, "error": "forbidden origin"})
+            return
+        content_type = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if content_type != "application/json":
+            self._json(415, {"ok": False, "error": "Content-Type must be application/json"})
+            return
         if self.path != "/api/action":
             self._json(404, {"ok": False, "error": "not found"})
             return

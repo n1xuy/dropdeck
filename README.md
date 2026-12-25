@@ -3,7 +3,7 @@
 # DropDeck
 
 A local web dashboard for farming Twitch and Kick drop campaigns: sign in, pick the
-campaigns you want, and a headless Chrome player keeps the watch time ticking.
+campaigns you want, and the pure-Python HttpEngine keeps the watch time ticking.
 
 ## Install (first time)
 
@@ -54,11 +54,10 @@ Options: `--port 8788`, `--no-browser`, `--host 127.0.0.1`.
 
 ## How it works
 
-- **Watching** runs a pure-Python engine by default (`engine: auto`): Twitch is earned by
-  polling the stream playlist and HEADing new media segments, Kick through Kick's viewer
-  WebSocket watch events. No browser process is started for mining (Chrome is only used
-  for sign-in and the occasional Twitch integrity token). The old headless-Chrome engine
-  is still selectable as `engine: browser` in Settings.
+- **Watching** runs the pure-Python HttpEngine (`engine: auto` or `http`): Twitch is
+  earned by polling the stream playlist and HEADing new media segments, Kick through
+  Kick's viewer WebSocket watch events. No browser process is started for mining (Chrome
+  or Edge is only used for sign-in and the occasional Twitch integrity token).
 - **Selection** only considers watched campaigns, filters out offline channels, verifies
   liveness again at pick time, scores live channels, and escalates cooldowns per channel
   (3 → 10 → 30 → 60 → 180 min). The last successful channel gets a preference bonus.
@@ -74,7 +73,7 @@ Options: `--port 8788`, `--no-browser`, `--host 127.0.0.1`.
   config.yaml              watchlist, policies, engine, miner timings
   dropdeck.db              campaigns, rewards, channels, cooldowns, sessions, decisions, http_audit
   sessions\<platform>.json cookies + Twitch GQL hashes/headers
-  browser\                 DropDeck-owned Chrome profiles
+  browser\                 DropDeck-owned browser profiles
 ```
 
 ## Layout
@@ -91,7 +90,7 @@ dropdeck/
   discover.py            platforms -> store, eligibility
   select.py              scoring, cooldowns, pins
   miner.py               state machine (IDLE/SELECTING/WATCHING)
-  engine.py              BrowserEngine (headless Chrome) + HttpEngine placeholder
+  engine.py              HttpEngine (pure Python; no browser)
   live.py                liveness checks
   claim.py               consent-aware claiming
   web/server.py          loopback HTTP: GET /, /api/state, POST /api/action

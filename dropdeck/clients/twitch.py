@@ -49,7 +49,7 @@ class TwitchClient:
     def __init__(self, session: dict[str, Any] | None = None, store: Store | None = None) -> None:
         session = session or load_session(Platform.TWITCH)
         if not session:
-            raise TwitchError("no Twitch session - run: drops auth twitch")
+            raise TwitchError("not signed in - use Sign in on the Accounts page")
         self.session = session
         self.store = store
         self.hashes: dict[str, str] = dict(session.get("hashes") or {})
@@ -62,7 +62,7 @@ class TwitchClient:
                    if "twitch.tv" in (c.get("domain") or "")}
         auth_token = cookies.get("auth-token")
         if not auth_token:
-            raise TwitchError("session has no auth-token - run: drops auth twitch")
+            raise TwitchError("Twitch session expired - sign in again on the Accounts page")
         self._auth_token = auth_token
         self._device_id = self.headers.get("x-device-id") or ""
         self._client_id = self.headers.get("client-id") or DEFAULT_CLIENT_ID

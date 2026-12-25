@@ -574,7 +574,7 @@ def refresh(platform: Platform | None = None) -> str:
                     store.decide(Platform.KICK, "refresh", {"campaigns": len(campaigns)})
                     lines.append(f"Kick: {len(campaigns)} active campaigns")
             except (TwitchError, KickError) as exc:
-                lines.append(f"{target.label}: [red]{exc}[/red]")
+                lines.append(f"{target.label}: {exc}")
     finally:
         store.close()
     return "\n".join(lines)

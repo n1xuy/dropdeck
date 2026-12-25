@@ -153,6 +153,16 @@ def test_launcher_and_docs_exist():
     print("  ok  test_launcher_and_docs_exist")
 
 
+def test_readme_matches_the_current_engine():
+    doc = (ROOT / "README.md").read_text(encoding="utf-8")
+    for stale in ("headless Chrome player", "engine: browser", "BrowserEngine",
+                  "HttpEngine placeholder"):
+        assert stale not in doc, f"README still describes removed behaviour: {stale}"
+    assert "HttpEngine" in doc
+
+
+
+
 def main() -> int:
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

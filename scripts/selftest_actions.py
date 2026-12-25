@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -226,6 +227,48 @@ def test_auth_flow_reports_a_failed_sign_in():
     status = _wait_state(flow, "error")
     assert "no Chrome found" in status["message"]
     assert flow.take_saved() is None
+
+
+def test_refresh_errors_are_plain_and_point_to_accounts():
+    from dropdeck import discover
+
+    out = discover.refresh()
+    assert "[red]" not in out and "[/red]" not in out, out
+    assert "drops auth" not in out, out
+    assert "Accounts page" in out, out
+
+
+def test_auth_flow_cancel_stops_default_sign_in():
+    from dropdeck import login_window
+
+    original = login_window.open_login_window
+    started = threading.Event()
+    cancelled = threading.Event()
+
+    def fake_open(platform, timeout_s=1800, cancel=None, **_kwargs):
+        started.set()
+        if cancel is None or not cancel.wait(2.0):
+            raise AssertionError("cancel event was never passed or set")
+        cancelled.set()
+        raise RuntimeError("sign-in cancelled")
+
+    login_window.open_login_window = fake_open
+    try:
+        flow = AuthFlow()
+        flow.start(Platform.TWITCH)
+        assert started.wait(2.0)
+        flow.cancel()
+        assert cancelled.wait(2.0)
+        _wait_state(flow, "error")
+    finally:
+        login_window.open_login_window = original
+
+
+def test_legacy_playwright_login_removed():
+    for name in ("login", "login_visible", "_require_playwright"):
+        assert not hasattr(auth, name), f"unused Playwright login helper still present: {name}"
+    assert hasattr(auth, "_launch_browser"), "diagnostic scripts still import _launch_browser"
+    assert hasattr(auth, "resolve_profile"), "diagnostic scripts still import resolve_profile"
 
 
 def test_backup_actions_removed():
