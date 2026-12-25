@@ -200,11 +200,24 @@ def test_rewards_use_live_left_seconds():
 def test_connect_required_inventory_shows_link_account():
     js = APP_JS.index("function renderInventory")
     body = APP_JS[js:js + 2400]
-    assert "connect_url" in body
-    assert "target=\"_blank\"" in body
-    assert "inventory.linkAccount" in body
+    assert "needsConnect" in body
+    assert "connectButton" in body
+    assert "target=\"_blank\"" in APP_JS
+    assert "inventory.linkAccount" in APP_JS
     assert "Link account" in APP_JS
     assert 'startsWith("https://")' in APP_JS
+
+
+def test_unlinked_campaign_has_link_button():
+    helper = APP_JS[APP_JS.index("function connectUrl"):APP_JS.index("function renderWatchedChips")]
+    assert 'target="_blank"' in helper and 'rel="noopener"' in helper
+    assert "inventory.linkAccount" in helper
+    for fn in ("function renderWatchedChips", "function renderCampaignBrowser"):
+        idx = APP_JS.index(fn)
+        body = APP_JS[idx:idx + 3500]
+        assert "connectButton(" in body, f"{fn} needs a Link account button for unlinked campaigns"
+    js = APP_JS.index("function renderWatchedRewards")
+    assert 'target="_blank"' in APP_JS[js:js + 2000]
 
 
 def test_diagnostics_live_in_activity_log():

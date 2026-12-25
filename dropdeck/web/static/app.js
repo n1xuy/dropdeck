@@ -598,6 +598,22 @@ function sortPriority(campaigns) {
     (a.ends_in_hours ?? 9e9) - (b.ends_in_hours ?? 9e9));
 }
 
+function connectUrl(c) {
+  return (c.app_connected === false && c.connect_url && c.connect_url.startsWith("https://"))
+    ? c.connect_url : "";
+}
+
+function needsConnect(c) {
+  return !!connectUrl(c);
+}
+
+function connectButton(c, cls = "btn") {
+  const url = connectUrl(c);
+  return url
+    ? `<a class="${cls}" href="${fmt(url)}" target="_blank" rel="noopener">${t("inventory.linkAccount")}</a>`
+    : "";
+}
+
 function connectedBadge(c) {
   let out = "";
   if (c.connected === true) out += `<span class="chip ok">${t("chip.connected")}</span> `;
@@ -627,6 +643,7 @@ function renderWatchedChips(platform, campaigns) {
             data-act-label="${t("accounts.working")}">×</button></span>`
     : `<span class="chip watch">${connectedBadge(c)}${fmt(c.name)}${
     c.game ? ` <span class="faint">· ${fmt(c.game)}</span>` : ""}
+    ${connectButton(c, "btn primary")}
     <button type="button" aria-label="${fmt(t("watched.pinAria", {name: priorityTarget(c)}))}" data-act="priority"
             data-op="add" data-name="${fmt(priorityTarget(c))}"
             title="${fmt(t("watched.pinTitle"))}" data-act-label="${t("accounts.working")}">${t("watched.pin")}</button>
@@ -664,13 +681,14 @@ function renderCampaignBrowser(platform, campaigns) {
     const pin = `<button type="button" class="btn" data-act="priority" data-op="add"
             data-name="${fmt(priorityTarget(c))}" title="${fmt(t("watched.pinTitle"))}"
             data-act-label="${t("accounts.working")}">${t("watched.pin")}</button>`;
+    const link = connectButton(c, "btn primary");
     const rewardCount = c.rewards.length === 1
       ? t("browser.rewardsOne", {n: c.rewards.length})
       : t("browser.rewardsMany", {n: c.rewards.length});
     return `<tr>
       <td><div>${connectedBadge(c)}${fmt(c.name)}</div><div class="faint truncate">${fmt(c.game || "—")}</div></td>
       <td class="num faint">${rewardCount}</td>
-      <td class="actions">${pin} ${button}</td>
+      <td class="actions">${link} ${pin} ${button}</td>
     </tr>`;
   }).join("");
   const count = mine.length > shown.length
@@ -719,8 +737,9 @@ function renderWatchedRewards(platform, campaigns) {
       total += 1;
       if (rows.length >= MAX_LISTED) continue;
       const chip = r.claimed ? `<span class="chip ok">${t("chip.claimed")}</span>`
-        : r.ready ? (needsConnect(c) ? `<span class="chip watch">${t("chip.connect")}</span>`
-          : `<span class="chip ready">${t("chip.ready")}</span>`) : "";
+        : needsConnect(c) ? `<a class="chip watch" href="${fmt(connectUrl(c))}" target="_blank"
+            rel="noopener">${t("chip.connect")}</a>`
+        : r.ready ? `<span class="chip ready">${t("chip.ready")}</span>` : "";
       rows.push(`<tr>
         <td><div>${connectedBadge(c)}${fmt(c.name)}</div><div class="faint truncate">${fmt(r.name)}</div></td>
         <td>${meter(r.pct, r.claimed)}</td>
@@ -734,10 +753,6 @@ function renderWatchedRewards(platform, campaigns) {
   setHtml("rewards-" + platform, `<table>
     <thead><tr><th>${t("rewards.colCampaign")}</th><th>${t("rewards.colProgress")}</th><th>${t("rewards.colStatus")}</th><th>${t("inventory.colLeft")}</th></tr></thead>
     <tbody>${rows.join("")}</tbody></table>${more}`);
-}
-
-function needsConnect(c) {
-  return !!(c.connect_url && c.app_connected === false && c.connect_url.startsWith("https://"));
 }
 
 function renderInventory(platform, campaigns) {
@@ -761,11 +776,10 @@ function renderInventory(platform, campaigns) {
     const status = r.claimed ? `<span class="chip ok">${t("chip.claimed")}</span>`
       : r.ready ? `<span class="chip ready">${t("chip.ready")}</span>` : "";
     let action = "";
-    if (r.ready && !r.claimed) {
-      action = needsConnect(r)
-        ? `<a class="btn primary" href="${fmt(r.connect_url)}" target="_blank"
-             rel="noopener">${t("inventory.linkAccount")}</a>`
-        : `<button type="button" class="btn primary" data-act="claim"
+    if (!r.claimed && needsConnect(r)) {
+      action = connectButton(r, "btn primary");
+    } else if (r.ready && !r.claimed) {
+      action = `<button type="button" class="btn primary" data-act="claim"
              data-campaign="${fmt(r.campaign)}" data-reward="${fmt(r.id)}"
              data-act-label="${t("accounts.working")}">${t("inventory.claim")}</button>`;
     }
